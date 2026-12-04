@@ -337,3 +337,49 @@ func getLabel(m *dto.Metric, name string) string {
 	}
 	return ""
 }
+
+// A 4xx the server means ("model not found") is not an outage: a run of them must not open the breaker or be retried.
+func TestClientErrorAnswer_NotRetriedAndDoesNotOpenBreaker(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path == "/missing" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := httpclient.New(srv.URL,
+		httpclient.WithRetry(3, 1*time.Millisecond), httpclient.WithCircuitBreaker(2, 10*time.Second))
+
+	for range 5 {
+		_, err := c.Get(context.Background(), "/missing", nil)
+		require.True(t, httpclient.IsStatus(err, http.StatusBadRequest), "want the 400 back, got %v", err)
+	}
+	assert.Equal(t, 5, calls, "a 4xx answer is not retried")
+
+	_, err := c.Get(context.Background(), "/ok", nil)
+	require.NoError(t, err, "five 400s must not open the breaker")
+}
+
+// 408 and 429 say "try again later": they are retried and count against the breaker like a 5xx.
+func TestTooManyRequests_StillRetriedAndOpensBreaker(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	c := httpclient.New(srv.URL,
+		httpclient.WithRetry(2, 1*time.Millisecond), httpclient.WithCircuitBreaker(1, 10*time.Second))
+
+	_, err := c.Get(context.Background(), "/", nil)
+	require.True(t, httpclient.IsStatus(err, http.StatusTooManyRequests))
+	assert.Equal(t, 2, calls, "429 is retried")
+
+	_, err = c.Get(context.Background(), "/", nil)
+	require.ErrorIs(t, err, httpclient.ErrCircuitOpen)
+}

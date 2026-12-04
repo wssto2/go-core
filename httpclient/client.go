@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -69,6 +70,7 @@ func WithAuth(a AuthProvider) Option {
 }
 
 // WithRetry enables automatic retry with exponential backoff for failed requests.
+// A 4xx answer other than 408/429 is not retried.
 // Only use this for idempotent operations (GET, DELETE, PUT) or when you are sure
 // the target API handles duplicate requests safely.
 // attempts must be >= 1; initialBackoff is the first wait interval (doubled each retry).
@@ -80,7 +82,8 @@ func WithRetry(attempts int, initialBackoff time.Duration) Option {
 }
 
 // WithCircuitBreaker attaches a circuit breaker to the client.
-// When failureThreshold consecutive requests fail, the breaker opens and
+// When failureThreshold consecutive requests fail (a 4xx answer other than 408/429
+// is not a failure), the breaker opens and
 // subsequent calls return ErrCircuitOpen immediately (without hitting the network)
 // until openTimeout elapses and the breaker allows a trial request through.
 //
@@ -211,14 +214,27 @@ func (c *Client) doEncoded(ctx context.Context, method, path string, body, out a
 // do orchestrates retry and circuit breaker around a single HTTP call.
 // bodyBytes is serialized once before any retry attempt so the reader can be
 // recreated on each attempt — an io.Reader would be exhausted after the first try.
+//
+// A client error (4xx other than 408 and 429) is the server's answer, not an outage: it is returned to the caller
+// but neither retried nor counted by the circuit breaker, so a run of "not found" answers cannot block the requests
+// after it.
 func (c *Client) do(ctx context.Context, method, path string, bodyBytes []byte, contentType string, out any) (*http.Response, error) {
 	var (
-		lastResp *http.Response
+		lastResp  *http.Response
+		answerErr error
 	)
 
 	attempt := func(ctx context.Context) error {
 		resp, err := c.doOnce(ctx, method, path, bodyBytes, contentType, out)
 		lastResp = resp
+		answerErr = nil
+
+		if isAnswer(err) {
+			answerErr = err
+
+			return nil
+		}
+
 		return err
 	}
 
@@ -231,12 +247,32 @@ func (c *Client) do(ctx context.Context, method, path string, bodyBytes []byte, 
 		exec = attempt
 	}
 
+	var err error
+
 	if c.cb != nil {
-		err := c.cb.Execute(ctx, exec)
-		return lastResp, err
+		err = c.cb.Execute(ctx, exec)
+	} else {
+		err = exec(ctx)
 	}
-	err := exec(ctx)
+
+	if err == nil {
+		err = answerErr
+	}
+
 	return lastResp, err
+}
+
+// isAnswer reports whether err is a 4xx the server meant: anything but 408 Request Timeout and 429 Too Many Requests,
+// which say "try again later".
+func isAnswer(err error) bool {
+	var aerr *APIError
+
+	if !errors.As(err, &aerr) {
+		return false
+	}
+
+	return aerr.StatusCode >= 400 && aerr.StatusCode < 500 &&
+		aerr.StatusCode != http.StatusRequestTimeout && aerr.StatusCode != http.StatusTooManyRequests
 }
 
 // doOnce performs a single HTTP round-trip. bodyBytes is converted to a fresh
