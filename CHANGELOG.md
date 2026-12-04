@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- httpclient: **behaviour change.** A 4xx answer other than 408 and 429 is returned as before but no longer retried (`WithRetry`) or counted by the circuit breaker (`WithCircuitBreaker`): it is the server's answer, not an outage. A run of them (arv-next: VEGA answers every model it has no images for with 400 "Model not found!") opened the breaker and blocked every later request; a half-open trial that got such an answer re-opened it. 408 and 429 are still retried and counted.
+
 ## v1.34.0-rc.3 (2026-11-08)
 
 ### Added
