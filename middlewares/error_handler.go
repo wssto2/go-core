@@ -24,6 +24,13 @@ func ErrorHandler(log *slog.Logger, translator *i18n.Translator, debug bool) gin
 		// We only handle the first error for simplicity
 		err := ctx.Errors.Last().Err
 
+		// A client that went away is no server failure: 499, and the request logger writes it as a warning.
+		if apperr.ClientGone(ctx.Request.Context(), err) {
+			ctx.Status(apperr.StatusClientClosedRequest)
+
+			return
+		}
+
 		var (
 			appErr   *apperr.AppError
 			tooLarge *http.MaxBytesError

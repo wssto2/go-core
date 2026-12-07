@@ -152,7 +152,7 @@ func (c *capturer) failed(ctx *gin.Context) (core.Failure, bool) {
 	}
 
 	status := apperr.GetHTTPStatus(last.Err)
-	if status < http.StatusInternalServerError {
+	if status < http.StatusInternalServerError || apperr.ClientGone(ctx.Request.Context(), last.Err) {
 		//nolint:exhaustruct,exhaustruct_v5 // zero by design
 		return core.Failure{}, false
 	}
