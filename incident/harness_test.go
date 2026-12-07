@@ -1,4 +1,4 @@
-//nolint:err113,exhaustruct,exhaustruct_v5,funcorder,gochecknoglobals,gosec,ireturn,lll,noinlineerr,varnamelen // tests in the style of the package's others
+//nolint:err113,exhaustruct,exhaustruct_v5,funcorder,funlen,gochecknoglobals,gosec,ireturn,lll,noinlineerr,varnamelen // tests in the style of the package's others
 package incident_test
 
 import (
@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -151,6 +152,7 @@ type world struct {
 	inc     *incident.Incidents
 	handler http.Handler
 	now     time.Time
+	hangUp  context.CancelFunc // set by a test before calling /v1/test/gone: the client going away mid-request
 }
 
 // newWorld installs the module with the options, beside four routes of its own: ok, missing, boom (a server error) and
@@ -188,6 +190,17 @@ func newWorld(t *testing.T, opts ...incident.Option) *world {
 		}),
 		route.Get[none, route.Empty]("/v1/test/boom").Authenticated().To(func(context.Context, none) (route.Empty, error) {
 			return route.Empty{}, errors.New("database exploded for user 42")
+		}),
+		route.Get[none, route.Empty]("/v1/test/gone").Authenticated().To(func(ctx context.Context, _ none) (route.Empty, error) {
+			w.hangUp()
+
+			return route.Empty{}, apperr.Internal(ctx.Err())
+		}),
+		route.Get[none, route.Empty]("/v1/test/timeout").Authenticated().To(func(context.Context, none) (route.Empty, error) {
+			return route.Empty{}, apperr.Internal(fmt.Errorf("eurotax: %w", context.DeadlineExceeded))
+		}),
+		route.Get[none, route.Empty]("/v1/test/cancelled").Authenticated().To(func(context.Context, none) (route.Empty, error) {
+			return route.Empty{}, apperr.Internal(fmt.Errorf("worker: %w", context.Canceled))
 		}),
 		route.Post[leakIn, route.Empty]("/v1/test/leak/:token").Authenticated().To(func(context.Context, leakIn) (route.Empty, error) {
 			return route.Empty{}, apperr.Internal(errors.New("save failed")).WithFields(map[string]string{"password": "hunter2-field"})

@@ -237,3 +237,26 @@ func TestACaptureNeverBreaksTheRequest(t *testing.T) {
 
 var _ gin.HandlerFunc = signIn
 var _ authz.Authorizer = permissions
+func TestAClientThatWentAwayIsNoIncidentButATimeoutIs(t *testing.T) {
+	w := newWorld(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	w.hangUp = cancel
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, prefix+"/v1/test/gone", nil)
+	req.Header.Set("X-User", strconv.Itoa(ana))
+
+	rec := httptest.NewRecorder()
+	w.handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, 499, rec.Code, "client closed request")
+	assert.Empty(t, w.rows("incidents"), "nobody is left to answer")
+
+	// An upstream that timed out (Eurotax, say) is a failure, though the client is still waiting.
+	assert.Equal(t, http.StatusInternalServerError, w.as(ana, http.MethodGet, prefix+"/v1/test/timeout", nil).Code)
+	require.Len(t, w.rows("incidents"), 1)
+
+	// So is a cancellation the client did not cause.
+	assert.Equal(t, http.StatusInternalServerError, w.as(ana, http.MethodGet, prefix+"/v1/test/cancelled", nil).Code)
+	assert.Len(t, w.rows("incidents"), 2)
+}
