@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.28.3 (2026-12-07)
+
+### Added
+
+- incident: **replies are notified.** A public comment on an incident shared with its reporters is sent to the people who watch it (its reporters and the people who commented on it), its author left out, as a notification of the new `incident.ReplyCategory` (`incident.reply`: inbox, e-mail and web push by default), which `Install` registers with the notices it is given, whether or not the alerts are on. It is published as `incident.Commented` in the transaction that adds the comment. An internal comment, and any comment on a staff-only incident, tells nobody. `core.Store` gains `Watchers(ctx, incidentID)` (a store of your own implements it; `storetest` checks it). arv-next: a person who reported a problem never heard that it was answered.
+
 ## v1.28.2 (2026-12-07)
 
 ### Added

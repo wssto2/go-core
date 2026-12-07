@@ -255,6 +255,19 @@ func (s *Store) Watching(ctx context.Context, incidentID, userID int) (bool, err
 	return found > 0, nil
 }
 
+// Watchers implements core.Store.
+func (s *Store) Watchers(ctx context.Context, incidentID int) ([]int, error) {
+	ids := []int{}
+
+	err := s.conn(ctx).Model(new(watcherModel)).Where("incident_id = ?", incidentID).Order("user_id").
+		Pluck("user_id", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("read the watchers of incident %d: %w", incidentID, err)
+	}
+
+	return ids, nil
+}
+
 // FindOpen implements core.Store.
 func (s *Store) FindOpen(ctx context.Context, fingerprint string) (core.Incident, error) {
 	return s.byFingerprint(ctx, s.conn(ctx).Where("open_fingerprint = ?", fingerprint))

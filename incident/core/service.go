@@ -21,6 +21,19 @@ type Opened struct {
 	Source     Source
 }
 
+// Commented is what the Service tells its Config.Commented hook when a public comment is added, in the transaction
+// that adds it. An internal comment, which only the staff read, is not announced.
+type Commented struct {
+	IncidentID   int
+	PublicCode   string
+	Title        string
+	AuthorUserID int
+	Body         string
+	// Watchers are the people who watch the incident (its reporters, the people who commented or wrote a report on
+	// it), the author left out: the people to tell.
+	Watchers []int
+}
+
 // Config is what New needs.
 type Config struct {
 	Store      Store
@@ -30,18 +43,22 @@ type Config struct {
 	// Opened is called inside the transaction that creates an incident; an error rolls the incident back. The module
 	// queues the alert in it. Nil does nothing.
 	Opened func(ctx context.Context, opened Opened) error
+	// Commented is called inside the transaction that adds a public comment; an error rolls the comment back. The
+	// module queues the reply notification in it. Nil does nothing.
+	Commented func(ctx context.Context, commented Commented) error
 	// Environment is what an occurrence says it happened in when the capture does not say ("production").
 	Environment string
 }
 
 // Service lists, shows, reports, comments, changes and captures incidents. It is safe for concurrent use.
 type Service struct {
-	store  Store
-	tx     Transactor
-	people People
-	clock  Clock
-	opened func(ctx context.Context, opened Opened) error
-	env    string
+	store     Store
+	tx        Transactor
+	people    People
+	clock     Clock
+	opened    func(ctx context.Context, opened Opened) error
+	commented func(ctx context.Context, commented Commented) error
+	env       string
 }
 
 // New returns the service over the config.
@@ -51,12 +68,20 @@ func New(cfg Config) *Service {
 		opened = func(context.Context, Opened) error { return nil }
 	}
 
+	commented := cfg.Commented
+	if commented == nil {
+		commented = func(context.Context, Commented) error { return nil }
+	}
+
 	env := clean(cfg.Environment, envMax)
 	if env == "" {
 		env = "unknown"
 	}
 
-	return &Service{store: cfg.Store, tx: cfg.Transactor, people: cfg.People, clock: cfg.Clock, opened: opened, env: env}
+	return &Service{
+		store: cfg.Store, tx: cfg.Transactor, people: cfg.People, clock: cfg.Clock, opened: opened, commented: commented,
+		env: env,
+	}
 }
 
 // List is a page of the incidents the viewer may see, with the people of each named.

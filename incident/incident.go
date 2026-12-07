@@ -18,6 +18,8 @@
 //     the headers with their credentials redacted and the caller's last calls (INC-TRAIL-001). Repeats of one error
 //     are grouped by a fingerprint of the module, route, error and where it happened (INC-FINGERPRINT-001) under one
 //     open incident, which counts them.
+//   - the replies, when notices is given: a public comment is sent to the people who watch the incident (its reporters
+//     and the people who commented on it), its author left out (ReplyCategory).
 //   - the alerts, when Alerts is enabled: a new incident of an immediate severity is sent to the people who hold
 //     incident:manage, the rest wait for a digest (see Alerts).
 //   - a housekeeper that deletes occurrences older than 90 days, except the newest of each incident.
@@ -68,8 +70,9 @@ type Incidents struct {
 //	incidents := incident.Install(app, users, notices,
 //		incident.Capture{TrailSize: 50}, incident.Alerts{Enabled: true})
 //
-// notices is the notification module the alerts go through; Install registers AlertCategory with it, so the
-// application does not. It may be nil when the alerts are off.
+// notices is the notification module the alerts and the replies go through; Install registers AlertCategory and
+// ReplyCategory with it, so the application does not. It may be nil when the alerts are off; then nobody is told of a
+// reply.
 //
 // A bad option is a start-up problem Run lists with the fix.
 func Install(app *gocore.App, people People, notices *notification.Notices, opts ...Option) *Incidents {
@@ -93,6 +96,7 @@ func Install(app *gocore.App, people People, notices *notification.Notices, opts
 
 	if notices != nil {
 		notices.Register(AlertCategory)
+		notices.Register(ReplyCategory)
 	}
 
 	conn := app.Database()
@@ -102,7 +106,7 @@ func Install(app *gocore.App, people People, notices *notification.Notices, opts
 
 	service := core.New(core.Config{
 		Store: store, Transactor: database.NewTransactor(conn), People: directory{people}, Clock: app.Clock(),
-		Opened: publishOpened, Environment: cfg.capture.Environment,
+		Opened: publishOpened, Commented: publishCommented, Environment: cfg.capture.Environment,
 	})
 
 	app.Use(newCapturer(app, service, cfg.capture).handle)
@@ -120,6 +124,10 @@ func Install(app *gocore.App, people People, notices *notification.Notices, opts
 	app.Background(house)
 
 	consumers, digest := installAlerts(app, cfg, notices, conn, store)
+	if notices != nil {
+		consumers = append(consumers, replier{notices: notices, people: directory{people}, link: cfg.link}.consumer())
+	}
+
 	app.Events(consumers...)
 
 	return &Incidents{Service: service, housekeeper: house, digest: digest}

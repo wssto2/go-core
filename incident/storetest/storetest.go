@@ -10,6 +10,7 @@ package storetest
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"testing"
@@ -607,6 +608,10 @@ func watchOnce(t *testing.T, store core.Store) {
 	watching, err = store.Watching(t.Context(), incident.ID, strangerID)
 	check(t, err)
 	equal(t, "a stranger does not", watching, false)
+
+	watchers, err := store.Watchers(t.Context(), incident.ID)
+	check(t, err)
+	equal(t, "the watchers, once each", fmt.Sprint(watchers), fmt.Sprint([]int{watcherID}))
 }
 
 func pruneKeepsNewest(t *testing.T, store core.Store) {

@@ -42,6 +42,7 @@ const (
 
 type words struct {
 	opened   string            // "New %s incident: %s", the severity and the title
+	replied  string            // "New reply on incident: %s", the title
 	digest   string            // "New incidents: %d"
 	code     string            // "Code"
 	source   string            // "Source"
@@ -52,7 +53,9 @@ type words struct {
 
 var languages = map[string]words{ //nolint:gochecknoglobals // fixed text
 	"en": {
-		opened: "New %s incident: %s", digest: "New incidents: %d", code: "Code", source: "Source", more: "and %d more",
+		opened:  "New %s incident: %s",
+		replied: "New reply on incident: %s",
+		digest:  "New incidents: %d", code: "Code", source: "Source", more: "and %d more",
 		severity: map[string]string{low: "low", medium: "medium", high: "high", critical: "critical"},
 		sourceOf: map[string]string{
 			userReport: "a person's report", runtimeError: "server error", clientError: "browser error",
@@ -60,7 +63,9 @@ var languages = map[string]words{ //nolint:gochecknoglobals // fixed text
 		},
 	},
 	"hr": {
-		opened: "Novi %s incident: %s", digest: newIncidents, code: "Šifra", source: "Izvor", more: "i još %d",
+		opened:  "Novi %s incident: %s",
+		replied: "Novi odgovor na incident: %s",
+		digest:  newIncidents, code: "Šifra", source: "Izvor", more: "i još %d",
 		severity: map[string]string{low: "nizak", medium: moderate, high: visok, critical: "kritičan"},
 		sourceOf: map[string]string{
 			userReport: "prijava korisnika", runtimeError: "greška poslužitelja", clientError: "greška preglednika",
@@ -68,7 +73,9 @@ var languages = map[string]words{ //nolint:gochecknoglobals // fixed text
 		},
 	},
 	"bs": {
-		opened: "Novi %s incident: %s", digest: newIncidents, code: "Šifra", source: "Izvor", more: "i još %d",
+		opened:  "Novi %s incident: %s",
+		replied: "Novi odgovor na incident: %s",
+		digest:  newIncidents, code: "Šifra", source: "Izvor", more: "i još %d",
 		severity: map[string]string{low: "nizak", medium: moderate, high: visok, critical: "kritičan"},
 		sourceOf: map[string]string{
 			userReport: "prijava korisnika", runtimeError: "greška servera", clientError: "greška preglednika",
@@ -76,7 +83,9 @@ var languages = map[string]words{ //nolint:gochecknoglobals // fixed text
 		},
 	},
 	"sl": {
-		opened: "Nov %s incident: %s", digest: newIncidents, code: "Koda", source: "Vir", more: "in še %d",
+		opened:  "Nov %s incident: %s",
+		replied: "Nov odgovor na incident: %s",
+		digest:  newIncidents, code: "Koda", source: "Vir", more: "in še %d",
 		severity: map[string]string{low: "nizek", medium: moderate, high: visok, critical: "kritičen"},
 		sourceOf: map[string]string{
 			userReport: "prijava uporabnika", runtimeError: "napaka strežnika", clientError: "napaka brskalnika",
@@ -118,6 +127,34 @@ func Opened(locale string, alert Alert) (string, string) {
 
 	return fmt.Sprintf(text.opened, text.severityOf(alert.Severity), alert.Title),
 		fmt.Sprintf("%s: %s · %s: %s", text.code, alert.PublicCode, text.source, text.sourceName(alert.Source))
+}
+
+// Reply is a public comment on an incident, as its notification words it.
+type Reply struct {
+	PublicCode string
+	Title      string
+	Author     string
+	Body       string
+}
+
+// maxReply bounds the comment quoted in a reply's body, which a notification cuts at 500 characters.
+const maxReply = 300
+
+// Replied is the title and body of the notification of a reply: "New reply on incident: Title" and who wrote what,
+// with the incident's code.
+func Replied(locale string, reply Reply) (string, string) {
+	text := wordsOf(locale)
+
+	quote := reply.Body
+	if utf8.RuneCountInString(quote) > maxReply {
+		quote = string([]rune(quote)[:maxReply-1]) + "…"
+	}
+
+	if reply.Author != "" {
+		quote = reply.Author + ": " + quote
+	}
+
+	return fmt.Sprintf(text.replied, shorten(reply.Title)), fmt.Sprintf("%s\n%s: %s", quote, text.code, reply.PublicCode)
 }
 
 // Digest is the title and body of the alert of the incidents that waited for the digest: how many, and a line each
