@@ -1,0 +1,10 @@
+Poštovani {{.Name}},
+
+{{.Title}}
+{{if .Body}}
+{{.Body}}
+{{end}}{{if .OpenURL}}
+Otvori: {{.OpenURL}}
+{{end}}
+--
+Ovu e-poruku primate jer je e-pošta uključena za ovu vrstu obaveštenja, prema podrazumevanom podešavanju ili prema vašem izboru. Koja obaveštenja primate e-poštom možete promeniti u podešavanjima obaveštenja.

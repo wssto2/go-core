@@ -1,8 +1,8 @@
-// Package mailtext is the wording of the incident alerts, in English, Croatian, Bosnian and Slovenian. An alert is a
-// notification (category "incident.alert"): its title is the e-mail's subject and its body the e-mail's text, which
-// notification renders, so what this package writes is the notification's Title and Body for one recipient, in
-// their language. The language is the person's (Recipient.Locale), then the language of a locale such as "hr-HR",
-// then English.
+// Package mailtext is the wording of the incident alerts and replies, in English, Croatian, Bosnian, Serbian (Latin)
+// and Slovenian. An alert or a reply is a notification (category "incident.alert", "incident.reply"): its title is
+// the e-mail's subject and its body the e-mail's text, which notification renders, so what this package writes is
+// the notification's Title and Body for one recipient, in their language. The language is the person's
+// (Recipient.Locale), then the language of a locale such as "hr-HR" or "sr-Latn", then English.
 package mailtext
 
 import (
@@ -82,6 +82,16 @@ var languages = map[string]words{ //nolint:gochecknoglobals // fixed text
 			mixed: "više izvora",
 		},
 	},
+	"sr": {
+		opened:  "Novi %s incident: %s",
+		replied: "Novi odgovor na incident: %s",
+		digest:  newIncidents, code: "Šifra", source: "Izvor", more: "i još %d",
+		severity: map[string]string{low: "nizak", medium: moderate, high: visok, critical: "kritičan"},
+		sourceOf: map[string]string{
+			userReport: "prijava korisnika", runtimeError: "greška servera", clientError: "greška pregledača",
+			mixed: "više izvora",
+		},
+	},
 	"sl": {
 		opened:  "Nov %s incident: %s",
 		replied: "Nov odgovor na incident: %s",
@@ -94,7 +104,8 @@ var languages = map[string]words{ //nolint:gochecknoglobals // fixed text
 	},
 }
 
-// wordsOf is the language of the locale: "hr", "hr-HR" and "hr_HR" are Croatian, an unknown language English.
+// wordsOf is the language of the locale: "hr", "hr-HR" and "hr_HR" are Croatian, "sr-Latn" Serbian, an unknown
+// language English.
 func wordsOf(locale string) words {
 	lang, _, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(locale), "_", "-"), "-")
 	if w, ok := languages[lang]; ok {

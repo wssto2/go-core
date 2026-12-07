@@ -1,13 +1,13 @@
-// Package mailtext is the text of the e-mail a notification is sent as, in English, Croatian, Bosnian and
-// Slovenian: the defaults of notification, the same kind of files identity/mailtext holds for identity's mails. An
-// application that writes its own copy, with its own look, gives identity.Mail.Content a mail.Renderer that knows
-// Email; notification asks that renderer first and falls back to these.
+// Package mailtext is the text of the e-mail a notification is sent as, in English, Croatian, Bosnian, Serbian
+// (Latin) and Slovenian: the defaults of notification, the same kind of files identity/mailtext holds for identity's
+// mails. An application that writes its own copy, with its own look, gives identity.Mail.Content a mail.Renderer
+// that knows Email; notification asks that renderer first and falls back to these.
 //
 //	notification.email   EmailData   a notification, by e-mail
 //
 // The subject is the notification's title; the body is the notification's body, a link that opens it, and a footer
 // that says why the person gets the mail and where to change it. The language is the person's, then the language
-// of a locale such as "hr-HR", then English.
+// of a locale such as "hr-HR" or "sr-Latn", then English.
 package mailtext
 
 import (
@@ -31,7 +31,7 @@ type EmailData struct {
 	OpenURL string
 }
 
-//go:embed en hr bs sl
+//go:embed en hr bs sr sl
 var files embed.FS
 
 // Defaults renders Email in the languages of this package.
