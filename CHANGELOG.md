@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.28.2 (2026-12-07)
+
+### Added
+
+- authz: `OwnerPassesAttrs()` permission option (needs `Ownable`): the records a user owns pass the role's attribute constraints, so whoever made a record always reaches it through that permission, whatever its attributes; scope and qualifier still apply. `matchRecord` (`RequireOn`, `Can`) and `authzgorm.Filter` agree (the attribute conditions become `(attrs) OR <owner>`, the owner strict: an unowned record is nobody's). arv-next: a new-vehicle salesperson could not see their own offer for a general inquiry without a vehicle (no vehicle kind).
+
 ## v1.28.1 (2026-12-04)
 
 ### Fixed

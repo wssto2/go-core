@@ -55,12 +55,13 @@ func TestDefineRejectsDuplicatesAndBadOptions(t *testing.T) {
 	assert.True(t, ve.Has(authz.ProblemDuplicatePermission))
 
 	for name, opt := range map[string]authz.DefineOption{
-		"UnownedIsOwn without Ownable": authz.UnownedIsOwn(),
-		"requires itself":              authz.Requires("crm.lead:edit"),
-		"bad requires identifier":      authz.Requires("Bad"),
-		"bad feature":                  authz.Feature("Two Words"),
-		"bad attribute":                authz.Attributes("Kind"),
-		"attribute twice":              authz.Attributes("kind", "kind"),
+		"UnownedIsOwn without Ownable":     authz.UnownedIsOwn(),
+		"OwnerPassesAttrs without Ownable": authz.OwnerPassesAttrs(),
+		"requires itself":                  authz.Requires("crm.lead:edit"),
+		"bad requires identifier":          authz.Requires("Bad"),
+		"bad feature":                      authz.Feature("Two Words"),
+		"bad attribute":                    authz.Attributes("Kind"),
+		"attribute twice":                  authz.Attributes("kind", "kind"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := c.Define("crm.lead:edit", opt)
