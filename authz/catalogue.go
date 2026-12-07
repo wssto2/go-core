@@ -63,6 +63,9 @@ func checkPermission(p *Permission) []Problem {
 	if p.UnownedIsOwn && p.RecordType == "" {
 		bad("UnownedIsOwn needs Ownable")
 	}
+	if p.OwnerPassesAttrs && p.RecordType == "" {
+		bad("OwnerPassesAttrs needs Ownable")
+	}
 	if p.Feature != "" && !word.MatchString(p.Feature) {
 		bad(fmt.Sprintf("feature %q must be a single lowercase word", p.Feature))
 	}

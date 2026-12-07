@@ -273,19 +273,62 @@ func clauseSQL(access authz.AccessSet, c authz.Clause, cols Columns, quote func(
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
+
+	var (
+		attrConds []string
+		attrArgs  []any
+	)
+
 	for _, key := range keys {
 		expr := cols.Attrs[key]
 		if expr == "" {
 			return "", nil, false
 		}
+
 		values := c.Attrs[key]
 		if len(values) == 0 {
 			return "", nil, false // "any of nothing"
 		}
-		conds = append(conds, "("+expr+") IN ("+strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")+")")
+
+		attrConds = append(attrConds, "("+expr+") IN ("+strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")+")")
 		for _, v := range values {
-			args = append(args, v)
+			attrArgs = append(attrArgs, v)
 		}
 	}
+
+	if len(attrConds) > 0 {
+		// OwnerPassesAttrs: the principal's own records pass the attributes.
+		if own, ownArgs, ok := ownerSQL(access, cols, quote); ok && access.OwnerPassesAttrs {
+			conds = append(conds, "(("+strings.Join(attrConds, " AND ")+") OR "+own+")")
+			args = append(args, attrArgs...)
+			args = append(args, ownArgs...)
+		} else {
+			conds = append(conds, attrConds...)
+			args = append(args, attrArgs...)
+		}
+	}
+
 	return strings.Join(conds, " AND "), args, true
+}
+
+// ownerSQL is "the record is the principal's own", strictly (an unowned record is
+// nobody's): ok is false when the principal is no user or the table names no owner.
+func ownerSQL(access authz.AccessSet, cols Columns, quote func(string) string) (string, []any, bool) {
+	if access.Principal.Kind != authz.KindUser || access.Principal.ID == 0 {
+		return "", nil, false
+	}
+
+	switch {
+	case cols.OwnerMatch != nil:
+		e, ok := cols.OwnerMatch(OwnerRequest{UserID: access.Principal.ID})
+		if !ok || strings.TrimSpace(e.SQL) == "" || strings.Count(e.SQL, "?") != len(e.Args) {
+			return "", nil, false
+		}
+
+		return "(" + e.SQL + ")", e.Args, true
+	case cols.Owner != "":
+		return quote(cols.Owner) + " = ?", []any{access.Principal.ID}, true
+	default:
+		return "", nil, false
+	}
 }

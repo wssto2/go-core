@@ -33,17 +33,19 @@ func catalogue(t *testing.T) *authz.Catalogue {
 	c := authz.NewCatalogue()
 	require.NoError(t, c.Define("crm.lead:view", authz.Ownable("crm.lead"), authz.UnownedIsOwn(), authz.Attributes("vehiclekind")))
 	require.NoError(t, c.Define("crm.offer:view", authz.Ownable("crm.offer")))
+	// a deal's maker reaches it whatever its vehicle kind
+	require.NoError(t, c.Define("crm.deal:view", authz.Ownable("crm.deal"), authz.OwnerPassesAttrs(), authz.Attributes("vehiclekind")))
 	require.NoError(t, c.Define("crm.customer:view"))
 	return c
 }
 
 func roles() []authz.Role {
 	return []authz.Role{
-		{Key: "own", Name: "own", Grants: authz.Grants(authz.QualifierOwn, "crm.lead:view", "crm.offer:view")},
-		{Key: "ownloc", Name: "ownloc", Grants: authz.Grants(authz.QualifierOwnLocation, "crm.lead:view", "crm.offer:view")},
-		{Key: "all", Name: "all", Grants: authz.Grants(authz.QualifierAll, "crm.lead:view", "crm.offer:view", "crm.customer:view")},
-		{Key: "used", Name: "used", Attrs: map[string][]string{"vehiclekind": {"used"}}, Grants: authz.Grants(authz.QualifierAll, "crm.lead:view")},
-		{Key: "newown", Name: "newown", Attrs: map[string][]string{"vehiclekind": {"new"}}, Grants: authz.Grants(authz.QualifierOwn, "crm.lead:view")},
+		{Key: "own", Name: "own", Grants: authz.Grants(authz.QualifierOwn, "crm.lead:view", "crm.offer:view", "crm.deal:view")},
+		{Key: "ownloc", Name: "ownloc", Grants: authz.Grants(authz.QualifierOwnLocation, "crm.lead:view", "crm.offer:view", "crm.deal:view")},
+		{Key: "all", Name: "all", Grants: authz.Grants(authz.QualifierAll, "crm.lead:view", "crm.offer:view", "crm.customer:view", "crm.deal:view")},
+		{Key: "used", Name: "used", Attrs: map[string][]string{"vehiclekind": {"used"}}, Grants: authz.Grants(authz.QualifierAll, "crm.lead:view", "crm.deal:view")},
+		{Key: "newown", Name: "newown", Attrs: map[string][]string{"vehiclekind": {"new"}}, Grants: authz.Grants(authz.QualifierOwn, "crm.lead:view", "crm.deal:view")},
 	}
 }
 
@@ -233,48 +235,50 @@ func checkFilterAgreesWithRequireOn(t *testing.T, open func(*testing.T) *gorm.DB
 	}{{1, 10}, {2, 11}, {3, 20}, {4, 0}}
 
 	for _, sh := range []shape{columnShape(), expressionShape()} {
-		t.Run(sh.name, func(t *testing.T) {
-			db := open(t)
-			resources := sh.seed(t, db)
+		for _, permission := range []string{"crm.lead:view", "crm.deal:view"} {
+			t.Run(sh.name+"/"+permission, func(t *testing.T) {
+				db := open(t)
+				resources := sh.seed(t, db)
 
-			nonEmpty, partial := 0, 0
-			for name, bindings := range cases {
-				for _, pr := range principals {
-					t.Run(fmt.Sprintf("%s/user%d", name, pr.user), func(t *testing.T) {
-						w := authztest.NewWorld(t, catalogue(t), roles()...)
-						w.Places.AddDealer(1).AddDealer(2).AddLocation(10, 1).AddLocation(11, 1).AddLocation(20, 2)
-						// the owner IDs in the data are 1..3; user 4 owns nothing
-						principal := authz.User(pr.user, pr.location)
-						for _, b := range bindings {
-							w.Bind(principal.Subject, b.role, b.scope)
-						}
-						ctx := w.As(principal)
-
-						access, err := w.Engine.Access(ctx, "crm.lead:view")
-						require.NoError(t, err)
-						got, err := sh.query(db, access)
-						require.NoError(t, err)
-
-						want := []int{}
-						for id := 1; id <= len(resources); id++ {
-							if w.Engine.RequireOn(ctx, "crm.lead:view", resources[id]) == nil {
-								want = append(want, id)
+				nonEmpty, partial := 0, 0
+				for name, bindings := range cases {
+					for _, pr := range principals {
+						t.Run(fmt.Sprintf("%s/user%d", name, pr.user), func(t *testing.T) {
+							w := authztest.NewWorld(t, catalogue(t), roles()...)
+							w.Places.AddDealer(1).AddDealer(2).AddLocation(10, 1).AddLocation(11, 1).AddLocation(20, 2)
+							// the owner IDs in the data are 1..3; user 4 owns nothing
+							principal := authz.User(pr.user, pr.location)
+							for _, b := range bindings {
+								w.Bind(principal.Subject, b.role, b.scope)
 							}
-						}
-						assert.Equal(t, want, got)
-						if len(got) > 0 {
-							nonEmpty++
-						}
-						if len(got) > 0 && len(got) < len(resources) {
-							partial++
-						}
-					})
+							ctx := w.As(principal)
+
+							access, err := w.Engine.Access(ctx, permission)
+							require.NoError(t, err)
+							got, err := sh.query(db, access)
+							require.NoError(t, err)
+
+							want := []int{}
+							for id := 1; id <= len(resources); id++ {
+								if w.Engine.RequireOn(ctx, permission, resources[id]) == nil {
+									want = append(want, id)
+								}
+							}
+							assert.Equal(t, want, got)
+							if len(got) > 0 {
+								nonEmpty++
+							}
+							if len(got) > 0 && len(got) < len(resources) {
+								partial++
+							}
+						})
+					}
 				}
-			}
-			// guard against a vacuous comparison: most cases return some rows, many a strict subset
-			assert.Greater(t, nonEmpty, 30)
-			assert.Greater(t, partial, 30)
-		})
+				// guard against a vacuous comparison: most cases return some rows, many a strict subset
+				assert.Greater(t, nonEmpty, 30)
+				assert.Greater(t, partial, 30)
+			})
+		}
 	}
 }
 
@@ -332,6 +336,12 @@ func TestFilterSQL(t *testing.T) {
 		sql, vars = dryRun(t, access(authz.User(6, 0), "crm.lead:view"), leadColumns)
 		assert.Contains(t, sql, "(CASE kind_id WHEN 1 THEN 'used' WHEN 2 THEN 'new' END) IN (?)")
 		assert.Equal(t, []any{1, "used"}, vars)
+	})
+	t.Run("owner passes the attributes", func(t *testing.T) {
+		w.Bind(user(8), "used", authztest.Dealer(1))
+		sql, vars := dryRun(t, access(authz.User(8, 0), "crm.deal:view"), leadColumns)
+		assert.Contains(t, sql, "(((CASE kind_id WHEN 1 THEN 'used' WHEN 2 THEN 'new' END) IN (?)) OR `owner_id` = ?)")
+		assert.Equal(t, []any{1, "used", 8}, vars)
 	})
 	t.Run("two clauses are ORed with their arguments in order", func(t *testing.T) {
 		w.Bind(user(7), "own", authztest.Dealer(1))

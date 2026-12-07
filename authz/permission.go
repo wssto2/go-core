@@ -39,6 +39,11 @@ type Permission struct {
 	// UnownedIsOwn makes records without an owner count as the user's own (a
 	// lead pool anyone may pick from). Only meaningful with RecordType.
 	UnownedIsOwn bool `json:"unowned_is_own,omitempty"`
+	// OwnerPassesAttrs exempts the records a user owns from the role's attribute
+	// constraints: whoever made a record always reaches it through this permission,
+	// whatever its attributes ("vehiclekind"). Scope and qualifier still apply.
+	// Only meaningful with RecordType.
+	OwnerPassesAttrs bool `json:"owner_passes_attrs,omitempty"`
 	// Feature, when set, gates the permission on the tenant having the feature.
 	Feature string `json:"feature,omitempty"`
 	// Attributes lists the role attribute keys that constrain this permission
@@ -94,6 +99,10 @@ func Ownable(recordType string) DefineOption {
 // UnownedIsOwn makes records with no owner count as the user's own for this
 // (ownable) permission.
 func UnownedIsOwn() DefineOption { return func(p *Permission) { p.UnownedIsOwn = true } }
+
+// OwnerPassesAttrs exempts the records a user owns from the role's attribute
+// constraints for this (ownable) permission.
+func OwnerPassesAttrs() DefineOption { return func(p *Permission) { p.OwnerPassesAttrs = true } }
 
 // Feature gates the permission on a tenant feature (see FeatureResolver).
 func Feature(name string) DefineOption { return func(p *Permission) { p.Feature = name } }

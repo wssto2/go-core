@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- authz: `OwnerPassesAttrs()` permission option (needs `Ownable`): the records a user owns pass the role's attribute constraints, so whoever made a record always reaches it through that permission, whatever its attributes; scope and qualifier still apply. `matchRecord` (`RequireOn`, `Can`) and `authzgorm.Filter` agree (the attribute conditions become `(attrs) OR <owner>`, the owner strict: an unowned record is nobody's). arv-next: a new-vehicle salesperson could not see their own offer for a general inquiry without a vehicle (no vehicle kind).
+
 ### Fixed
 
 - httpclient: **behaviour change.** A 4xx answer other than 408 and 429 is returned as before but no longer retried (`WithRetry`) or counted by the circuit breaker (`WithCircuitBreaker`): it is the server's answer, not an outage. A run of them (arv-next: VEGA answers every model it has no images for with 400 "Model not found!") opened the breaker and blocked every later request; a half-open trial that got such an answer re-opened it. 408 and 429 are still retried and counted.

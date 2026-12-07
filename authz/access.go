@@ -39,6 +39,9 @@ type AccessSet struct {
 	RecordType string
 	// UnownedIsOwn is the permission's flag: unowned records count as Own.
 	UnownedIsOwn bool
+	// OwnerPassesAttrs is the permission's flag: the principal's own records pass
+	// the clauses' attribute constraints.
+	OwnerPassesAttrs bool
 	Principal    Principal
 	// Clauses are pruned: none is covered by another.
 	Clauses []Clause
@@ -170,6 +173,10 @@ func matchRecord(c Clause, p Principal, perm Permission, res Resource) bool {
 	default:
 		return false
 	}
+	ownsIt := p.Kind == KindUser && p.ID != 0 && (res.Owner == p.ID || (res.CoOwner != 0 && res.CoOwner == p.ID))
+	if perm.OwnerPassesAttrs && ownsIt {
+		return true
+	}
 	for key, allowed := range c.Attrs {
 		v, ok := res.Attrs[key]
 		if !ok || !slices.Contains(allowed, v) {
@@ -213,7 +220,10 @@ func (e *Engine) Access(ctx context.Context, permission string) (AccessSet, erro
 	if err != nil {
 		return AccessSet{}, err
 	}
-	set := AccessSet{Permission: permission, RecordType: perm.RecordType, UnownedIsOwn: perm.UnownedIsOwn, Principal: p}
+	set := AccessSet{
+		Permission: permission, RecordType: perm.RecordType, UnownedIsOwn: perm.UnownedIsOwn,
+		OwnerPassesAttrs: perm.OwnerPassesAttrs, Principal: p,
+	}
 	var open []Clause
 	for _, c := range eff.grants[permission] {
 		ok, err := e.featureOn(ctx, perm, c.Scope, c.Chain)
