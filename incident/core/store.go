@@ -51,6 +51,8 @@ type Reader interface {
 	) (*pagination.PageResult[Occurrence], error)
 	// Watching reports whether the person watches the incident.
 	Watching(ctx context.Context, incidentID, userID int) (bool, error)
+	// Watchers returns the ids of the people who watch the incident, in ascending order.
+	Watchers(ctx context.Context, incidentID int) ([]int, error)
 	// FindOpen returns the open incident with the fingerprint, else ErrNotFound.
 	FindOpen(ctx context.Context, fingerprint string) (Incident, error)
 	// FindLatest returns the most recently seen incident with the fingerprint, open or not, else ErrNotFound.

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -290,9 +291,10 @@ func (s *Service) Comment(ctx context.Context, incidentID int, who Viewer, input
 	return &comment, nil
 }
 
-// addComment writes the comment, counts it on the incident the viewer may see, and makes its author a watcher.
+// addComment writes the comment, counts it on the incident the viewer may see, makes its author a watcher and, for a
+// public comment, tells the other watchers.
 func (s *Service) addComment(ctx context.Context, who Viewer, comment *Comment) error {
-	_, err := s.store.Find(ctx, comment.IncidentID, who)
+	incident, err := s.store.Find(ctx, comment.IncidentID, who)
 	if err != nil {
 		return fmt.Errorf("find the incident: %w", err)
 	}
@@ -312,7 +314,32 @@ func (s *Service) addComment(ctx context.Context, who Viewer, comment *Comment) 
 		return apperr.Internal(err)
 	}
 
-	return s.watch(ctx, comment.IncidentID, comment.AuthorUserID, now)
+	err = s.watch(ctx, comment.IncidentID, comment.AuthorUserID, now)
+	// shortcut: a staff-only incident tells nobody, its non-staff watchers may not read it; tell its staff watchers
+	// when the service learns who the staff are.
+	if err != nil || comment.Visibility != CommentPublic || incident.Visibility != VisibilityShared {
+		return err
+	}
+
+	watchers, err := s.store.Watchers(ctx, comment.IncidentID)
+	if err != nil {
+		return apperr.Internal(err)
+	}
+
+	watchers = slices.DeleteFunc(watchers, func(id int) bool { return id == comment.AuthorUserID })
+	if len(watchers) == 0 {
+		return nil
+	}
+
+	err = s.commented(ctx, Commented{
+		IncidentID: incident.ID, PublicCode: incident.PublicCode, Title: incident.Title,
+		AuthorUserID: comment.AuthorUserID, Body: comment.Body, Watchers: watchers,
+	})
+	if err != nil {
+		return apperr.Internal(err)
+	}
+
+	return nil
 }
 
 func (s *Service) watch(ctx context.Context, incidentID, person int, at time.Time) error {
