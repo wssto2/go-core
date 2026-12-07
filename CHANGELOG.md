@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.28.4 (2026-12-07)
+
+### Added
+
+- notification, incident: **Serbian (Latin).** The notification e-mail (`notification/mailtext/sr`) and the incident alert, digest and reply texts (`incident/mailtext`) speak Serbian (ekavian Latin) to a person whose locale is `sr` or `sr-Latn`; they were English. arv-next: 18 BA users on Serbian got their notification e-mails in English.
+
 ## v1.28.3 (2026-12-07)
 
 ### Added
