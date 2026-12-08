@@ -19,5 +19,7 @@
 //
 //	total := money.FromMoney(sum).MulDecimal("1.95583").AddRate(customs).Round()
 //
-// Money has no JSON or database methods on purpose: the application's DTOs keep plain numbers.
+// Money has no database methods, and an API answer still sends plain numbers from the application's DTOs.
+// Its JSON is its String, "32726.50 EUR" (MarshalJSON), so a record state kept as JSON, such as the audit
+// trail's, keeps its amounts; UnmarshalJSON reads that, and the "{}" states written before it as zero.
 package money
