@@ -179,25 +179,34 @@ func (l *ActivityLog) Activity(ctx context.Context, q account.ActivityQuery) ([]
 		if windows.overlap(first, last) { // only then does it take the group's own times to say who was signed in
 			minute, _ := time.Parse("2006-01-02 15:04", g.Minute)
 
-			gq := q
-			gq.Group = account.ActivityGroup{RecordType: g.RecordType, Action: g.Action, Minute: minute}
-
-			var times []time.Time
-			if err := l.where(ctx, gq).Pluck("created_at", &times).Error; err != nil {
+			who, err := l.signedInGroup(ctx, q, account.ActivityGroup{RecordType: g.RecordType, Action: g.Action, Minute: minute}, windows)
+			if err != nil {
 				return nil, 0, err
 			}
 
-			for _, t := range times {
-				if who := windows.at(t.UTC()); who != 0 {
-					out[i].SignedInAs = who
-
-					break
-				}
-			}
+			out[i].SignedInAs = who
 		}
 	}
 
 	return out, int(total), nil
+}
+
+// signedInGroup is who was signed in as the actor when any row of the group was done, zero for nobody.
+func (l *ActivityLog) signedInGroup(ctx context.Context, q account.ActivityQuery, g account.ActivityGroup, w windows) (int, error) {
+	q.Group = g
+
+	var times []time.Time
+	if err := l.where(ctx, q).Pluck("created_at", &times).Error; err != nil {
+		return 0, err
+	}
+
+	for _, t := range times {
+		if who := w.at(t.UTC()); who != 0 {
+			return who, nil
+		}
+	}
+
+	return 0, nil
 }
 
 // rows lists the rows of the query one by one, newest first: the rows of a group.

@@ -363,7 +363,8 @@ func TestAPersonsActivity(t *testing.T) {
 		all := rows(admin, "/api/v1/iam/users/1/activity")
 		require.Len(t, all, 3, "newest first")
 		assert.Equal(t, []any{"other", "crm", "people"}, []any{all[0]["area"], all[1]["area"], all[2]["area"]})
-		assert.Equal(t, "deleted", all[0]["action"])
+		assert.Equal(t, "delete", all[0]["action"], "as written")
+		assert.Equal(t, "deleted", all[0]["kind"])
 		assert.Equal(t, "contracts.line", all[1]["record_type"])
 		assert.Equal(t, "created", all[2]["action"])
 
