@@ -1,6 +1,12 @@
 # Changelog
 
-## v1.28.6 (unreleased)
+## v1.28.7 (unreleased)
+
+### Changed
+
+- money: **behaviour change.** `Money` marshals to JSON as its `String` (`"32726.50 EUR"`) and reads it back (`null` and `{}` read as zero); it was `{}`, so every audit state that held a Money lost the amount. An API answer is unchanged where the DTO sends a number. arv-next: a contract's discount or an offer's price changed without a trace in its history.
+
+## v1.28.6 (2026-12-08)
 
 ### Added
 
