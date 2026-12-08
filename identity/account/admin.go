@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -42,6 +43,12 @@ type AdminDeps struct {
 	Areas    ActivityAreas
 	Transact Transactor
 	Policy   PasswordPolicy
+	// ValuesOf, when set, names for an audit record type the fields whose old and new values the
+	// activity shows; a secret-looking field (audit.Sensitive) is never shown. Titles, when set, names the records.
+	ValuesOf func(recordType string) []string
+	Titles   ActivityTitles
+	// Log is where a failing Titles is reported; the default is slog.Default().
+	Log *slog.Logger
 	// Hooks are asked, in order, before an account is deactivated.
 	Hooks []DeactivationHook
 	// Extension, when set, adds the application's own data to the people (UserExtension).
@@ -77,6 +84,10 @@ func NewAdmin(d AdminDeps) (*Admin, error) {
 
 	if d.Policy == nil {
 		d.Policy = Passwords{}
+	}
+
+	if d.Log == nil {
+		d.Log = slog.Default()
 	}
 
 	if d.IdleAfter <= 0 {

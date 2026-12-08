@@ -129,6 +129,9 @@ func Run(t *testing.T, newStores Factory) {
 		"changes/by action":              changesByAction,
 		"activity/page and filters":      activityPageAndFilters,
 		"activity/an ended session":      activityEndedSession,
+		"activity/groups":                activityGroups,
+		"activity/group rows":            activityGroupRows,
+		"activity/values":                activityValues,
 		"activity/counts per type":       activityByType,
 		"codes/issue and latest":         codesIssueAndLatest,
 		"codes/issue ends the live one":  codesIssueEndsLive,
@@ -1404,7 +1407,7 @@ func activityPageAndFilters(t *testing.T, s Stores) {
 	c.equal(2, len(got), "a page")
 	c.equal(4, got[0].RecordID, "newest first")
 	c.equal("account", got[0].RecordType, "record type")
-	c.equal(account.ActivityChanged, got[0].Action, "a password change is a change")
+	c.equal(account.ActivityChanged, got[0].Kind, "a password change is a change")
 	c.equal(3, got[1].RecordID, "newest first")
 	c.equal(0, got[0].SignedInAs, "nobody was signed in as them")
 	c.true(!got[0].At.IsZero(), "stamped")
@@ -1413,7 +1416,7 @@ func activityPageAndFilters(t *testing.T, s Stores) {
 	c.noErr(err, "activity")
 	c.equal(3, total, "the total is not the page")
 	c.equal(1, len(got), "the last page")
-	c.equal(account.ActivityCreated, got[0].Action, "created")
+	c.equal(account.ActivityCreated, got[0].Kind, "created")
 
 	for name, q := range map[string]account.ActivityQuery{
 		"within the type":        {Within: account.RecordSet{Types: []string{"account"}}},
@@ -1488,4 +1491,154 @@ func activityByType(t *testing.T, s Stores) {
 	got, err = s.Activity.ActivityByType(ctx(), account.ActivityQuery{ActorID: 99})
 	c.noErr(err, "counts")
 	c.equal(0, len(got), "a person who did none")
+}
+
+// sameMinute waits out the end of a minute, so the rows a case records together are in one.
+func sameMinute() {
+	if sec := time.Now().Second(); sec >= 55 {
+		time.Sleep(time.Duration(61-sec) * time.Second)
+	}
+}
+
+// recordAll records the changes of the actor, oldest first.
+func recordAll(c check, s Stores, actor int, actions []account.ChangeAction) {
+	c.t.Helper()
+
+	for i, a := range actions {
+		c.noErr(s.Changes.Record(ctx(), account.Change{AccountID: i + 1, ActorID: actor, Action: a, Fields: []string{"name"}}), "record")
+	}
+}
+
+func activityGroups(t *testing.T, s Stores) {
+	if s.Activity == nil {
+		t.Skip("no ActivityLog")
+	}
+
+	sameMinute()
+
+	c := check{t}
+
+	// actor 7: three updates, a creation and a password change within the minute; actor 8's update is not theirs.
+	recordAll(c, s, 7, []account.ChangeAction{account.ChangeUpdated, account.ChangeUpdated, account.ChangeUpdated, account.ChangeCreated, account.ChangePassword})
+	recordAll(c, s, 8, []account.ChangeAction{account.ChangeUpdated})
+
+	got, total, err := s.Activity.Activity(ctx(), account.ActivityQuery{ActorID: 7, Limit: 10})
+	c.noErr(err, "activity")
+	c.equal(3, total, "the rows of one type, action and minute are one entry")
+	c.equal(3, len(got), "entries")
+
+	c.equal("password", got[0].Action, "newest first, the action as written")
+	c.equal(account.ActivityChanged, got[0].Kind, "its kind")
+	c.equal(1, got[0].Count, "a group of one is a normal entry")
+	c.equal(5, got[0].RecordID, "with its record")
+	c.equal([]string{"name"}, got[0].Fields, "and its fields")
+
+	c.equal("created", got[1].Action, "the creation")
+	c.equal(account.ActivityCreated, got[1].Kind, "created")
+
+	c.equal("updated", got[2].Action, "the updates")
+	c.equal(3, got[2].Count, "three rows")
+	c.equal(0, got[2].RecordID, "of several records")
+	c.equal(0, len(got[2].Fields), "a group names no fields")
+	c.true(!got[2].First.After(got[2].At) && !got[2].At.IsZero(), "from the first row's time to the last's")
+
+	// paging counts groups
+	page, total, err := s.Activity.Activity(ctx(), account.ActivityQuery{ActorID: 7, Offset: 1, Limit: 1})
+	c.noErr(err, "activity")
+	c.equal(3, total, "the total is of groups")
+	c.equal(1, len(page), "one a page")
+	c.equal("created", page[0].Action, "the second")
+
+	// the per-type counts still count rows
+	counts, err := s.Activity.ActivityByType(ctx(), account.ActivityQuery{ActorID: 7})
+	c.noErr(err, "counts")
+	c.equal(map[string]int{"account": 5}, counts, "rows, not groups")
+}
+
+func activityGroupRows(t *testing.T, s Stores) {
+	if s.Activity == nil {
+		t.Skip("no ActivityLog")
+	}
+
+	sameMinute()
+
+	c := check{t}
+
+	recordAll(c, s, 7, []account.ChangeAction{account.ChangeUpdated, account.ChangeUpdated, account.ChangeUpdated, account.ChangeCreated})
+
+	entries, _, err := s.Activity.Activity(ctx(), account.ActivityQuery{ActorID: 7, Limit: 10})
+	c.noErr(err, "activity")
+	c.equal(2, len(entries), "an update group and a creation")
+
+	g := account.ActivityGroup{RecordType: entries[1].RecordType, Action: entries[1].Action, Minute: entries[1].At.Truncate(time.Minute)}
+	key, ok := account.ParseActivityGroup(g.Key())
+	c.true(ok && key == g, "the key round-trips")
+
+	rows, total, err := s.Activity.Activity(ctx(), account.ActivityQuery{ActorID: 7, Group: g, Limit: 2})
+	c.noErr(err, "group rows")
+	c.equal(3, total, "the rows of the group")
+	c.equal(2, len(rows), "a page of them")
+	c.equal(1, rows[0].Count, "one by one")
+	c.equal([]int{3, 2}, []int{rows[0].RecordID, rows[1].RecordID}, "newest first")
+	c.equal([]string{"name"}, rows[0].Fields, "with their fields")
+
+	rows, _, err = s.Activity.Activity(ctx(), account.ActivityQuery{ActorID: 7, Group: g, Offset: 2, Limit: 2})
+	c.noErr(err, "group rows")
+	c.equal(1, len(rows), "the last page")
+	c.equal(1, rows[0].RecordID, "the oldest")
+
+	for name, other := range map[string]account.ActivityGroup{
+		"another action":  {RecordType: g.RecordType, Action: "deleted", Minute: g.Minute},
+		"another type":    {RecordType: "order", Action: g.Action, Minute: g.Minute},
+		"another minute":  {RecordType: g.RecordType, Action: g.Action, Minute: g.Minute.Add(-time.Minute)},
+		"another persons": {RecordType: g.RecordType, Action: g.Action, Minute: g.Minute},
+	} {
+		actor := 7
+		if name == "another persons" {
+			actor = 8
+		}
+
+		_, n, err := s.Activity.Activity(ctx(), account.ActivityQuery{ActorID: actor, Group: other, Limit: 10})
+		c.noErr(err, name)
+		c.equal(0, n, name)
+	}
+}
+
+func activityValues(t *testing.T, s Stores) {
+	if s.Activity == nil {
+		t.Skip("no ActivityLog")
+	}
+
+	c := check{t}
+
+	c.noErr(s.Changes.Record(ctx(), account.Change{
+		AccountID: 1, ActorID: 7, Action: account.ChangeUpdated, Fields: []string{"name", "password", "phone"},
+		Before: map[string]string{"name": "Ana", "password": "old", "phone": "1"}, After: map[string]string{"name": "Anja", "password": "new", "phone": "2"},
+	}), "record")
+
+	read := func(valuesOf func(string) []string) []account.ActivityValue {
+		got, _, err := s.Activity.Activity(ctx(), account.ActivityQuery{ActorID: 7, Limit: 10, ValuesOf: valuesOf})
+		c.noErr(err, "activity")
+		c.equal(1, len(got), "one entry")
+		c.equal([]string{"name", "password", "phone"}, got[0].Fields, "the changed fields are always named")
+
+		return got[0].Values
+	}
+
+	c.equal(0, len(read(nil)), "no function, no values")
+	c.equal(0, len(read(func(string) []string { return nil })), "no fields, no values")
+	c.equal(0, len(read(func(string) []string { return []string{"email"} })), "only fields that changed")
+
+	got := read(func(recordType string) []string {
+		if recordType == "account" {
+			return []string{"name", "password", "phone"}
+		}
+
+		return nil
+	})
+	c.equal([]account.ActivityValue{{Field: "name", Before: "Ana", After: "Anja"}, {Field: "phone", Before: "1", After: "2"}}, got,
+		"the allowed fields' values, a secret one never, whatever the list says")
+
+	got = read(func(string) []string { return []string{"phone", "name"} })
+	c.equal([]string{"name", "phone"}, []string{got[0].Field, got[1].Field}, "in the order of the changed fields")
 }

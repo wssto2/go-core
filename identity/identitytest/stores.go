@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wssto2/go-core/audit"
 	"github.com/wssto2/go-core/identity/account"
 )
 
@@ -879,7 +880,24 @@ func (l *ActivityLog) Activity(_ context.Context, q account.ActivityQuery) ([]ac
 			continue
 		}
 
-		entry := account.ActivityEntry{ID: r.ID, RecordType: recordType, RecordID: r.AccountID, Action: account.ActivityActionOf(string(r.Action)), At: r.At}
+		if g := q.Group; !g.IsZero() && (g.RecordType != recordType || g.Action != string(r.Action) || !r.At.UTC().Truncate(time.Minute).Equal(g.Minute)) {
+			continue
+		}
+
+		entry := account.ActivityEntry{
+			ID: r.ID, RecordType: recordType, RecordID: r.AccountID, Action: string(r.Action), Kind: account.ActivityActionOf(string(r.Action)),
+			Count: 1, Fields: r.Fields, First: r.At, At: r.At,
+		}
+
+		if q.ValuesOf != nil {
+			allowed := q.ValuesOf(recordType)
+
+			for _, f := range r.Fields {
+				if slices.Contains(allowed, f) && !audit.Sensitive(f) {
+					entry.Values = append(entry.Values, account.ActivityValue{Field: f, Before: r.Before[f], After: r.After[f]})
+				}
+			}
+		}
 
 		for _, w := range slices.Backward(windows) {
 			end := minTime(w.ExpiresAt, maxTime(w.LastUsedAt, w.CreatedAt).Add(time.Minute))
@@ -888,6 +906,20 @@ func (l *ActivityLog) Activity(_ context.Context, q account.ActivityQuery) ([]ac
 
 				break
 			}
+		}
+
+		// rows of one action and minute are one entry, unless the group itself is listed
+		if k := slices.IndexFunc(all, func(e account.ActivityEntry) bool {
+			return q.Group.IsZero() && e.Action == entry.Action && e.At.UTC().Truncate(time.Minute).Equal(entry.At.UTC().Truncate(time.Minute))
+		}); k >= 0 {
+			g := &all[k]
+			g.Count, g.First, g.RecordID, g.Fields, g.Values = g.Count+1, entry.At, 0, nil, nil
+
+			if g.SignedInAs == 0 {
+				g.SignedInAs = entry.SignedInAs
+			}
+
+			continue
 		}
 
 		all = append(all, entry)

@@ -1,13 +1,26 @@
-export type ActivityAction = "created" | "changed" | "deleted";
+export type ActivityKind = "created" | "changed" | "deleted";
 
 export type ActivityRow = {
   id: number;
   area: string;
   record_type: string;
   record_id: number;
-  action: ActivityAction;
+  action: string;
+  kind: ActivityKind;
+  fields: string[];
+  values: ActivityValueRow[];
+  title: string;
+  count: number;
+  group: string;
   signed_in_as: PersonRef | null;
+  first_at: string;
   created_at: string;
+};
+
+export type ActivityValueRow = {
+  field: string;
+  before: string;
+  after: string;
 };
 
 export type ChangeAction = "created" | "updated" | "deactivated" | "activated" | "password" | "email" | "profile";

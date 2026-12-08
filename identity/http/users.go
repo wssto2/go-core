@@ -122,27 +122,48 @@ type ChangesInput struct {
 
 // ActivityInput is a page of what a person did. Area is one of the keys the application named
 // (identity.WithActivityAreas), "identity" for the changes to accounts or "other"; empty is every
-// area. From and To are days, YYYY-MM-DD and inclusive; empty is open.
+// area. From and To are days, YYYY-MM-DD and inclusive; empty is open. Group is the `group` of a
+// row with a count above 1: the rows of that group are listed one by one.
 type ActivityInput struct {
 	ID      int    `path:"id"`
 	Area    string `query:"area" json:"area,omitempty" validation:"max:32"`
 	From    string `query:"from" json:"from,omitempty" validation:"max:10"`
 	To      string `query:"to" json:"to,omitempty" validation:"max:10"`
+	Group   string `query:"group" json:"group,omitempty" validation:"max:512"`
 	Page    int    `query:"page" json:"page,omitempty"`
 	PerPage int    `query:"per_page" json:"per_page,omitempty"`
 }
 
-// ActivityRow is one thing a person did: a record of RecordType (the audit trail's name for it) and
-// RecordID, in Area, that they created, changed or deleted. SignedInAs is who was signed in as the
-// person at the time, null when nobody was: the entry may be theirs.
+// ActivityRow is something a person did: a record of RecordType (the audit trail's name for it) and
+// RecordID, in Area. Action is the audit action as written ("update", "advance_phase"), Kind what it
+// comes to: created, changed or deleted. Fields are what changed and Values the old and new text of those
+// the application allowed (identity.WithActivityValues); Title is the record's name
+// (identity.WithActivityTitles). Rows of one record type and action in the same minute are one row with
+// Count above 1: its RecordID is 0, it has no fields, values or title, FirstAt and CreatedAt are the times
+// of its oldest and newest rows, and Group is what to send as `group` to list them. SignedInAs is who was
+// signed in as the person at the time, null when nobody was: the entry may be theirs.
 type ActivityRow struct {
 	ID         int                    `json:"id"`
 	Area       string                 `json:"area"`
 	RecordType string                 `json:"record_type"`
 	RecordID   int                    `json:"record_id"`
-	Action     account.ActivityAction `json:"action"`
+	Action     string                 `json:"action"`
+	Kind       account.ActivityAction `json:"kind"`
+	Fields     []string               `json:"fields"`
+	Values     []ActivityValueRow     `json:"values"`
+	Title      string                 `json:"title"`
+	Count      int                    `json:"count"`
+	Group      string                 `json:"group"`
 	SignedInAs *PersonRef             `json:"signed_in_as"`
+	FirstAt    time.Time              `json:"first_at"`
 	CreatedAt  time.Time              `json:"created_at"`
+}
+
+// ActivityValueRow is what a field was before and after, as short text.
+type ActivityValueRow struct {
+	Field  string `json:"field"`
+	Before string `json:"before"`
+	After  string `json:"after"`
 }
 
 // CreateUserInput is a new person. Locale is a BCP-47 tag such as "hr". Ext is the application's own data for
@@ -764,7 +785,7 @@ func (h *Handler) userActivity(ctx context.Context, in ActivityInput) (datatable
 		return datatable.DatatableResult[ActivityRow]{}, err
 	}
 
-	rows, total, err := h.admin.Activity(ctx, in.ID, account.ActivityFilter{Area: in.Area, From: from, To: to}, pagingOf(in.Page, in.PerPage))
+	rows, total, err := h.admin.Activity(ctx, in.ID, account.ActivityFilter{Area: in.Area, From: from, To: to, Group: in.Group}, pagingOf(in.Page, in.PerPage))
 	if err != nil {
 		return datatable.DatatableResult[ActivityRow]{}, err
 	}
@@ -787,8 +808,13 @@ func (h *Handler) userActivity(ctx context.Context, in ActivityInput) (datatable
 	out := make([]ActivityRow, len(rows))
 	for i, r := range rows {
 		out[i] = ActivityRow{
-			ID: r.ID, Area: r.Area, RecordType: r.RecordType, RecordID: r.RecordID, Action: r.Action,
-			SignedInAs: who.ref(r.SignedInAs), CreatedAt: r.At.UTC(),
+			ID: r.ID, Area: r.Area, RecordType: r.RecordType, RecordID: r.RecordID, Action: r.Action, Kind: r.Kind,
+			Fields: append([]string{}, r.Fields...), Values: make([]ActivityValueRow, len(r.Values)), Title: r.Title, Count: r.Count, Group: r.Group,
+			SignedInAs: who.ref(r.SignedInAs), FirstAt: r.First.UTC(), CreatedAt: r.At.UTC(),
+		}
+
+		for j, v := range r.Values {
+			out[i].Values[j] = ActivityValueRow{Field: v.Field, Before: v.Before, After: v.After}
 		}
 	}
 

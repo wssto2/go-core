@@ -34,9 +34,11 @@ const (
 	// ReasonHistoryViewInvalid refuses a view of a sign-in history or of the changes that does not exist.
 	ReasonHistoryViewInvalid apperr.Reason = "identity.history.view_invalid"
 	// ReasonActivityAreaUnknown refuses an area the application did not name; ReasonActivityRangeInvalid
-	// a range that ends before it starts or a date that is not YYYY-MM-DD.
+	// a range that ends before it starts or a date that is not YYYY-MM-DD; ReasonActivityGroupInvalid a group key
+	// no entry gave.
 	ReasonActivityAreaUnknown  apperr.Reason = "identity.activity.area_unknown"
 	ReasonActivityRangeInvalid apperr.Reason = "identity.activity.range_invalid"
+	ReasonActivityGroupInvalid apperr.Reason = "identity.activity.group_invalid"
 )
 
 // invalid is a refused field: a validation error with the reason, naming the field.

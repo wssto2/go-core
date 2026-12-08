@@ -1,7 +1,10 @@
 package http_test
 
 import (
+	"context"
+	"errors"
 	nethttp "net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -390,17 +393,36 @@ func TestActivityOfAPersonOverHTTP(t *testing.T) {
 	page := h.do(nethttp.MethodGet, "/v1/iam/users/1/activity?per_page=1", nil, ana)
 	require.Equal(t, nethttp.StatusOK, page.Code, page.Body.String())
 
+	// both creations are in the same minute of the fake clock: one row of two
 	rows := changesRows(t, page)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "identity", rows[0]["area"])
 	assert.Equal(t, "account", rows[0]["record_type"])
 	assert.Equal(t, "created", rows[0]["action"])
+	assert.Equal(t, "created", rows[0]["kind"])
+	assert.EqualValues(t, 2, rows[0]["count"])
+	assert.EqualValues(t, 0, rows[0]["record_id"])
+	assert.NotEmpty(t, rows[0]["group"])
 	assert.Nil(t, rows[0]["signed_in_as"])
 	assert.Contains(t, rows[0]["created_at"], "2026-01-02T03:04:05")
+	assert.Contains(t, rows[0]["first_at"], "2026-01-02T03:04:05")
+
+	opened := h.do(nethttp.MethodGet, "/v1/iam/users/1/activity?group="+url.QueryEscape(rows[0]["group"].(string)), nil, ana)
+	require.Equal(t, nethttp.StatusOK, opened.Code, opened.Body.String())
+
+	each := changesRows(t, opened)
+	require.Len(t, each, 2, "the group's rows, one by one")
+	assert.EqualValues(t, 1, each[0]["count"])
+	assert.Equal(t, "", each[0]["group"])
+	assert.Equal(t, []any{"login", "name", "email", "phone", "locale"}, each[0]["fields"])
+	assert.Equal(t, []any{}, each[0]["values"])
+
+	bad := h.do(nethttp.MethodGet, "/v1/iam/users/1/activity?group=nonsense", nil, ana)
+	assert.Equal(t, nethttp.StatusUnprocessableEntity, bad.Code, bad.Body.String())
 
 	day := identitytest.Epoch.Format("2006-01-02")
 	body, _ := page.json()["data"].(map[string]any)
-	assert.EqualValues(t, 2, body["total"])
+	assert.EqualValues(t, 1, body["total"], "a group is one")
 
 	meta, _ := body["meta"].(map[string]any)
 	assert.Equal(t, []any{
@@ -408,7 +430,7 @@ func TestActivityOfAPersonOverHTTP(t *testing.T) {
 	}, meta["views"], "a count per area, whichever is shown")
 
 	for query, want := range map[string]int{
-		"area=identity": 2, "area=other": 0, "from=" + day + "&to=" + day: 2, "from=2026-01-03": 0, "to=2026-01-01": 0,
+		"area=identity": 1, "area=other": 0, "from=" + day + "&to=" + day: 1, "from=2026-01-03": 0, "to=2026-01-01": 0,
 	} {
 		r := h.do(nethttp.MethodGet, "/v1/iam/users/1/activity?"+query, nil, ana)
 		require.Equal(t, nethttp.StatusOK, r.Code, query+" "+r.Body.String())
@@ -422,6 +444,53 @@ func TestActivityOfAPersonOverHTTP(t *testing.T) {
 	}
 
 	assert.Equal(t, nethttp.StatusNotFound, h.do(nethttp.MethodGet, "/v1/iam/users/999/activity", nil, ana).Code)
+}
+
+type titles func(ctx context.Context, recordType string, ids []int) (map[int]string, error)
+
+func (f titles) Titles(ctx context.Context, recordType string, ids []int) (map[int]string, error) {
+	return f(ctx, recordType, ids)
+}
+
+// A row says its audit action, the fields that changed, the values the application allowed (never a secret
+// one) and the record's title; a failing title lookup leaves the title empty and the page whole.
+func TestActivityRowsCarryFieldsValuesAndTitlesOverHTTP(t *testing.T) {
+	asked := 0
+	named := titles(func(_ context.Context, recordType string, ids []int) (map[int]string, error) {
+		asked++
+
+		return map[int]string{2: "Boris (" + recordType + ")"}, nil
+	})
+
+	h := newHarness(t, nil, identitytest.WithActivity(func(string) []string { return []string{"name", "password"} }, named))
+	ana := h.as("ana", "secret")
+
+	require.NoError(t, h.kit.Changes.Record(t.Context(), account.Change{
+		AccountID: 2, ActorID: 1, Action: account.ChangeUpdated, Fields: []string{"name", "password", "phone"},
+		Before: map[string]string{"name": "Boris", "password": "old"}, After: map[string]string{"name": "Boro", "password": "new"},
+	}))
+
+	rows := changesRows(t, h.do(nethttp.MethodGet, "/v1/iam/users/1/activity", nil, ana))
+	require.Len(t, rows, 1)
+	assert.Equal(t, "updated", rows[0]["action"])
+	assert.Equal(t, "changed", rows[0]["kind"])
+	assert.Equal(t, []any{"name", "password", "phone"}, rows[0]["fields"])
+	assert.Equal(t, []any{map[string]any{"field": "name", "before": "Boris", "after": "Boro"}}, rows[0]["values"], "no password, no phone")
+	assert.Equal(t, "Boris (account)", rows[0]["title"])
+	assert.Equal(t, 1, asked)
+
+	failing := newHarness(t, nil, identitytest.WithActivity(nil, titles(func(context.Context, string, []int) (map[int]string, error) {
+		return nil, errors.New("down")
+	})))
+	require.NoError(t, failing.kit.Changes.Record(t.Context(), account.Change{AccountID: 2, ActorID: 1, Action: account.ChangeUpdated}))
+
+	page := failing.do(nethttp.MethodGet, "/v1/iam/users/1/activity", nil, failing.as("ana", "secret"))
+	require.Equal(t, nethttp.StatusOK, page.Code, page.Body.String())
+
+	rows = changesRows(t, page)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "", rows[0]["title"])
+	assert.Equal(t, []any{}, rows[0]["values"], "no function, no values")
 }
 
 // An entry made while somebody was signed in as the person says who.

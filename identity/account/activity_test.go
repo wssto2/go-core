@@ -1,6 +1,9 @@
 package account_test
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -71,7 +74,7 @@ func TestAdminActivity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, total)
 	require.Len(t, rows, 1)
-	assert.Equal(t, account.ActivityChanged, rows[0].Action, "newest first: the deactivation")
+	assert.Equal(t, account.ActivityChanged, rows[0].Kind, "newest first: the deactivation")
 	assert.Equal(t, 2, rows[0].RecordID)
 	assert.Equal(t, "people", rows[0].Area)
 
@@ -139,4 +142,68 @@ func TestAdminActivityMarksWhoWasSignedInAs(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Zero(t, rows[0].SignedInAs, "later: the person's own")
 	assert.Equal(t, 1, rows[1].SignedInAs, "while 1 was signed in as 2")
+}
+
+type namer func(ctx context.Context, recordType string, ids []int) (map[int]string, error)
+
+func (f namer) Titles(ctx context.Context, recordType string, ids []int) (map[int]string, error) {
+	return f(ctx, recordType, ids)
+}
+
+// The group key a client sends back reads as what it was made from; anything else is refused with a reason.
+func TestActivityGroupKeys(t *testing.T) {
+	g := account.ActivityGroup{RecordType: "contracts.head", Action: "photo:upload", Minute: time.Date(2026, 3, 4, 10, 7, 0, 0, time.UTC)}
+
+	got, ok := account.ParseActivityGroup(g.Key())
+	assert.True(t, ok)
+	assert.Equal(t, g, got)
+
+	for _, bad := range []string{"", "x", "1.", "1.!!!", "abc.YQ", "-5.YQ"} {
+		_, ok := account.ParseActivityGroup(bad)
+		assert.False(t, ok, bad)
+	}
+
+	k := seeded(t)
+	_, _, err := k.Admin.Activity(t.Context(), 1, account.ActivityFilter{Group: "nonsense"}, account.Paging{})
+	require.ErrorContains(t, err, string(account.ReasonActivityGroupInvalid))
+}
+
+// Titles are asked once per record type for the page's single rows, and a failing lookup leaves them empty;
+// the values option reaches the log, and a group has neither.
+func TestAdminActivityTitlesAndValues(t *testing.T) {
+	var asked [][]int
+
+	fail := false
+	titles := namer(func(_ context.Context, _ string, ids []int) (map[int]string, error) {
+		asked = append(asked, slices.Clone(ids))
+
+		if fail {
+			return nil, errors.New("down")
+		}
+
+		return map[int]string{2: "Dora", 3: "Eva"}, nil
+	})
+
+	k := seeded(t, identitytest.WithActivity(func(string) []string { return []string{"name"} }, titles))
+
+	require.NoError(t, k.Changes.Record(t.Context(), account.Change{AccountID: 2, ActorID: 1, Action: account.ChangeUpdated, Fields: []string{"name"}, Before: map[string]string{"name": "D"}, After: map[string]string{"name": "Dora"}}))
+	require.NoError(t, k.Changes.Record(t.Context(), account.Change{AccountID: 3, ActorID: 1, Action: account.ChangeProfile, Fields: []string{"name"}}))
+	require.NoError(t, k.Changes.Record(t.Context(), account.Change{AccountID: 4, ActorID: 1, Action: account.ChangeProfile, Fields: []string{"name"}}))
+
+	rows, _, err := k.Admin.Activity(t.Context(), 1, account.ActivityFilter{}, account.Paging{})
+	require.NoError(t, err)
+	require.Len(t, rows, 2, "two profile rows are a group")
+
+	assert.Equal(t, 2, rows[0].Count)
+	assert.Empty(t, rows[0].Title, "a group has no title")
+	assert.NotEmpty(t, rows[0].Group)
+	assert.Equal(t, "Dora", rows[1].Title)
+	assert.Equal(t, []account.ActivityValue{{Field: "name", Before: "D", After: "Dora"}}, rows[1].Values)
+	assert.Equal(t, [][]int{{2}}, asked, "once per type, for the single rows")
+
+	fail = true
+
+	rows, _, err = k.Admin.Activity(t.Context(), 1, account.ActivityFilter{}, account.Paging{})
+	require.NoError(t, err, "a failing lookup never fails the page")
+	assert.Empty(t, rows[1].Title)
 }

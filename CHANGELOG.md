@@ -1,8 +1,19 @@
 # Changelog
 
+## v1.28.6 (unreleased)
+
+### Added
+
+- identity: **the activity of a person says what was done.** `ActivityEntry` and the `ActivityRow` of `GET /v1/iam/users/:id/activity` carry the audit `action` as written (`advance_phase`, `photo.upload`), `kind` (created/changed/deleted), the changed `fields`, `values` (`identity.WithActivityValues(func(recordType string) []string)`: old and new text of the fields it lists, never a password/token/secret key: new `audit.Sensitive`), a `title` (`identity.WithActivityTitles`, `Titles(ctx, recordType, ids)` once per record type of a page; an error logs and leaves it empty) and, for rows of the same actor, record type, action and minute, one entry with `count`, `first_at`, `created_at` and a `group` key; `?group=` lists that group's rows one by one. Pages and the total count groups, `meta.views` rows. `account.ActivityQuery` gains `Group` and `ValuesOf`, `AdminDeps` gains `ValuesOf`, `Titles` and `Log`, `identitytest.WithActivity`; the memory and SQL logs and `storetest` follow. Works on SQLite, MySQL 9.4 and MariaDB 10.3 (one `GROUP BY`, no window function). arv-next: "Radnje" read "Promijenila zapis" for everything and an import of 3,164 leads filled 158 pages.
+
+### Changed
+
+- identity: **behaviour change, generated change.** `ActivityRow.action` is the audit action as written (a free string; it was `created`/`changed`/`deleted`, which is now `kind`), `ActivityEntry.Action` is a `string` and `ActivityEntry.Kind` the old value, the route enum `ActivityActions` is `ActivityKinds` (TypeScript `ActivityKind`), and a page counts groups: rows of one record type and action in the same minute are one row (`count` above 1, `record_id` 0).
+
 ## v1.28.4 (2026-12-07)
 
 ### Added
+
 
 - notification, incident: **Serbian (Latin).** The notification e-mail (`notification/mailtext/sr`) and the incident alert, digest and reply texts (`incident/mailtext`) speak Serbian (ekavian Latin) to a person whose locale is `sr` or `sr-Latn`; they were English. arv-next: 18 BA users on Serbian got their notification e-mails in English.
 

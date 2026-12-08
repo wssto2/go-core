@@ -139,6 +139,14 @@ type options struct {
 	search func(account.Searcher) account.Searcher
 	// changes wraps the ChangeLog the users module reads the changes of a person with.
 	changes func(account.ChangeLog) account.ChangeLog
+	// values and titles are what the activity shows of the records.
+	values func(string) []string
+	titles account.ActivityTitles
+}
+
+// WithActivity gives the activity of a person the fields whose values it shows and the titles of its records.
+func WithActivity(values func(recordType string) []string, titles account.ActivityTitles) Option {
+	return func(o *options) { o.values, o.titles = values, titles }
 }
 
 // WithoutMail builds the Profile without codes: changing the e-mail address is
@@ -283,6 +291,7 @@ func New(t testing.TB, seed []account.Account, opts ...Option) Kit {
 	kit.Admin, err = account.NewAdmin(account.AdminDeps{
 		Users: svc.Users, Search: search, History: kit.SignIns, Changes: changes, Activity: kit.Activity,
 		Transact: Transactor{}, Policy: o.policy, Hooks: o.hooks, Extension: o.extension, IdleAfter: o.idleAfter,
+		ValuesOf: o.values, Titles: o.titles,
 	})
 	if err != nil {
 		t.Fatalf("identitytest: %v", err)

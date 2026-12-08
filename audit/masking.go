@@ -100,3 +100,6 @@ func isSensitiveKey(k string) bool {
 	}
 	return false
 }
+
+// Sensitive says whether a JSON key is one Mask redacts (it holds "password", "token", "secret" and the like).
+func Sensitive(key string) bool { return isSensitiveKey(key) }

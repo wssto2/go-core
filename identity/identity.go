@@ -121,6 +121,8 @@ type (
 	DeactivationHookFunc = account.DeactivationHookFunc
 	// PasswordPolicy names the rules a new password breaks; WithPasswordPolicy replaces the default.
 	PasswordPolicy = account.PasswordPolicy
+	// ActivityTitles names the records of a person's activity; see WithActivityTitles.
+	ActivityTitles = account.ActivityTitles
 	// ActivityArea is the application's name for a kind of record in a person's activity; Area makes one.
 	ActivityArea = account.ActivityArea
 	// ChangeLog keeps the history of changes to accounts; the default is go-core's audit trail, WithChangeLog replaces it.
@@ -215,6 +217,8 @@ type settings struct {
 	policy        account.PasswordPolicy
 	hooks         []account.DeactivationHook
 	areas         []account.ActivityArea
+	activityVals  func(recordType string) []string
+	activityNames account.ActivityTitles
 	auditRecord   string
 	auditActions  map[account.ChangeAction]string
 	changeLog     account.ChangeLog
@@ -400,6 +404,19 @@ func Area(key string) ActivityArea { return account.Area(key) }
 func WithActivityAreas(areas ...ActivityArea) Option {
 	return func(s *settings) { s.areas = append(s.areas, areas...) }
 }
+
+// WithActivityValues names, for an audit record type, the fields whose old and new values a person's
+// activity shows (the fields in the row's changed_fields, read from its before and after states). Without
+// it, or for a type it gives none, the activity names the changed fields only. A field named like a
+// password, token, secret or key (audit.Sensitive) is never shown, whatever the function says.
+func WithActivityValues(fields func(recordType string) []string) Option {
+	return func(s *settings) { s.activityVals = fields }
+}
+
+// WithActivityTitles names the records of a person's activity ("Lead #23827" is the record type and id;
+// the title is what you call it): Titles is asked once per record type of a page, for the single rows
+// on it. An error is logged and leaves the titles empty; it never fails the page.
+func WithActivityTitles(t ActivityTitles) Option { return func(s *settings) { s.activityNames = t } }
 
 // WithAuditRecord keeps the history of accounts (changes, and the identity area of
 // the activity) in audit_logs rows of the entity type, under the action names given for
@@ -641,7 +658,7 @@ func Install(app *gocore.App, opts ...Option) *Users {
 	if !s.noUserAdmin {
 		admin, err = account.NewAdmin(account.AdminDeps{
 			Users: svc.Users, Search: search, History: stores.SignIns, Changes: changes, Activity: gormstore.NewActivityLog(db),
-			Areas: areas, Transact: transact, Policy: s.policy, Hooks: s.hooks, Extension: s.extension, IdleAfter: s.idleAfter,
+			Areas: areas, ValuesOf: s.activityVals, Titles: s.activityNames, Log: app.Logger(), Transact: transact, Policy: s.policy, Hooks: s.hooks, Extension: s.extension, IdleAfter: s.idleAfter,
 		})
 		if err != nil {
 			app.Fail("identity could not be installed: "+err.Error(), "check the options given to identity.Install")
