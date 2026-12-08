@@ -156,7 +156,7 @@ func TestTheUsersSeededActivityIsReadByTheAdministrator(t *testing.T) {
 	page := envelope.Data.Rows
 	require.Len(t, page, 2)
 	assert.Equal(t, "crm", page[0].Area)
-	assert.Equal(t, "changed", page[0].Action)
+	assert.Equal(t, "update", page[0].Action)
 	require.NotNil(t, page[0].SignedInAs, "the later one was done as the administrator")
 	assert.Equal(t, 1, page[0].SignedInAs.ID)
 	assert.Equal(t, "admin", page[0].SignedInAs.Name)
