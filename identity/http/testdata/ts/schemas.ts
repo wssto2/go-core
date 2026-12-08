@@ -5,6 +5,7 @@ export const ActivityInputSchema = z.object({
   area: z.string().max(32).optional(),
   from: z.string().max(10).optional(),
   to: z.string().max(10).optional(),
+  group: z.string().max(512).optional(),
   page: z.number().int().optional(),
   per_page: z.number().int().optional(),
 });

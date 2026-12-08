@@ -27,7 +27,7 @@ func ExampleNewActivityLog() {
 
 	rows, total, _ := log.Activity(context.Background(), account.ActivityQuery{ActorID: 1, Limit: 10})
 	for _, r := range rows {
-		fmt.Println(r.RecordType, r.RecordID, r.Action)
+		fmt.Println(r.RecordType, r.RecordID, r.Kind)
 	}
 
 	fmt.Println(total)

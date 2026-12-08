@@ -70,7 +70,7 @@ func TestActivityFiltersOnEveryDatabase(t *testing.T) {
 		got, _, err := log.Activity(t.Context(), account.ActivityQuery{ActorID: 7, Limit: 1, Offset: 2})
 		require.NoError(t, err)
 		require.Len(t, got, 1)
-		assert.Equal(t, account.ActivityDeleted, got[0].Action)
+		assert.Equal(t, account.ActivityDeleted, got[0].Kind)
 		assert.Equal(t, day.Add(24*time.Hour), got[0].At)
 	})
 }
@@ -111,5 +111,42 @@ func TestActivityMarksWhoWasSignedInAs(t *testing.T) {
 		}
 
 		assert.Equal(t, map[int]int{1: 0, 2: 3, 3: 3, 4: 0, 5: 4}, marks)
+	})
+}
+
+// A group is marked when one of its rows was done while somebody was signed in as the person: a session
+// that only touches the group's span marks nothing.
+func TestActivityMarksGroupsByTheirRows(t *testing.T) {
+	dbtest.Run(t, func(t *testing.T, db *gorm.DB) {
+		tables(t, db)
+
+		_, err := gormstore.New(db).Sessions.Open(t.Context(), account.NewSession{
+			AccountID: 7, ActorID: 3, Device: "d", At: day.Add(10 * time.Second), ExpiresAt: day.Add(15 * time.Second),
+		})
+		require.NoError(t, err)
+
+		for id, row := range map[int]struct {
+			action string
+			at     time.Duration
+		}{
+			1: {"update", 5 * time.Second}, 2: {"update", 20 * time.Second}, // spans the session, none inside it
+			3: {"delete", 12 * time.Second}, 4: {"delete", 40 * time.Second}, // one inside
+			5: {"create", 40 * time.Second}, 6: {"create", 50 * time.Second}, // after it
+		} {
+			put(t, db, ptr("customers"), id, row.action, day.Add(row.at))
+		}
+
+		got, total, err := gormstore.NewActivityLog(db).Activity(t.Context(), account.ActivityQuery{ActorID: 7, Limit: 10})
+		require.NoError(t, err)
+		require.Equal(t, 3, total)
+
+		marks := map[string]int{}
+		for _, e := range got {
+			assert.Equal(t, 2, e.Count)
+			marks[e.Action] = e.SignedInAs
+		}
+
+		assert.Equal(t, map[string]int{"update": 0, "delete": 3, "create": 0}, marks)
+		assert.Equal(t, day.Add(5*time.Second), got[2].First)
 	})
 }

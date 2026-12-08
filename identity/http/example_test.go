@@ -181,8 +181,8 @@ func ExampleUserActivity() {
 }
 
 // What a person did to a record is one of three, whatever verbs the audit trail uses.
-func ExampleActivityActions() {
-	fmt.Println(identityhttp.ActivityActions.Values())
+func ExampleActivityKinds() {
+	fmt.Println(identityhttp.ActivityKinds.Values())
 	// Output: [created changed deleted]
 }
 

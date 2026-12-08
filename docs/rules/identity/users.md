@@ -128,18 +128,19 @@ Code: `identity/account/admin.go` (`Admin.Changes`, `SignIns`, `Sessions`), `ide
 
 arv-next's "Radnje" (IAM-USER-007 item 2 there), generic: what a person did, read from the audit trail.
 
-1. `GET /v1/iam/users/:id/activity?area=&from=&to=&page=&per_page=` lists the audit rows **whose actor is the
+1. `GET /v1/iam/users/:id/activity?area=&from=&to=&group=&page=&per_page=` lists the audit rows **whose actor is the
    person**, newest first (then by id), as go-core's datatable page (`ListResult<ActivityRow>`; `per_page` at most
    100, default 20). A row says what (`record_type`, the audit trail's name for it, and `record_id`), what was
-   done (`action`), in which `area`, and when (`created_at`, UTC). Nothing of a row's stored states is returned,
-   so no secret can leak through it.
+   done (`action`, as written, and `kind`), in which `area`, and when (`created_at`, UTC). A row's stored states
+   are returned only as `values` (rule 10), by a list the application gives, and never for a secret-looking field.
 2. **The permission is `iam.user.activity:view`**, defined `System` (as in arv-next: only the people running the
    system hold it; the computed administrator role does). It is not part of `iam.user:view`.
    `identity.DefinePermissions` and `access.Install` define it in the catalogue when it lacks it; an application
    with its own catalogue defines it itself, since start-up checks every route's permission.
-3. **`action` is one of `created`, `changed`, `deleted`**: the audit trail's verbs differ by writer (`create`,
+3. **`action` is the audit action as written** (`update`, `advance_phase`, `photo.upload`), a free string;
+   **`kind` is one of `created`, `changed`, `deleted`**: the audit trail's verbs differ by writer (`create`,
    `created`, `delete`, `password`, `deactivated`), and `create`/`created` are `created`, `delete`/`deleted`
-   `deleted`, everything else `changed`.
+   `deleted`, everything else `changed` (`account.ActivityActionOf`).
 4. **Areas are the application's.** `identity.WithActivityAreas(identity.Area("crm").Types("customers").Prefix("contracts."))`
    maps record types, exactly or by prefix, to an area key; go-core ships none of an application's own. The keys are
    i18n keys of the application (lower case words, digits, `_`, `.`, at most 32, unique). The first area covering a
@@ -166,10 +167,27 @@ arv-next's "Radnje" (IAM-USER-007 item 2 there), generic: what a person did, rea
 8. **For arv-next's adoption:** the days are UTC (arv-next's Radnje read them in the server's local time), and
    `authz.binding` / `authz.role` rows are in `other` unless the application maps them to an area.
 9. Not every module writes audit rows yet; what writes none is not in anybody's activity.
+10. **Fields, values, titles.** A single row names its `fields` (the row's `changed_fields`). `identity.WithActivityValues(func(recordType string) []string)`
+    lists, per record type, the fields whose old and new text (`values: [{field, before, after}]`, read from the
+    before and after states, in the order of `fields`) may be shown; without it, or for a type it gives nothing, `values`
+    is empty. A key `audit.Sensitive` knows (password, token, secret, api_key and the like) is never returned, whatever
+    the list says. A value is text: a string as it is, `null` empty, anything else compact JSON, cut at 200 characters.
+    `identity.WithActivityTitles(ActivityTitles)` names the records (`title`): `Titles(ctx, recordType, ids)` is called
+    once per record type of the page, for its single rows; an error is logged and leaves the titles empty, it never fails the page.
+11. **Groups.** Rows of the same actor, record type, audit action and **minute (UTC)** are one entry with `count`,
+    `first_at` and `created_at` (the newest row's time); `id` is the newest row's, `record_id` is 0 and `fields`, `values`
+    and `title` are empty (a group is of several records). A group of one is a normal entry (`count` 1, no `group`).
+    The page and `meta`'s total count **groups**; `meta.views` keeps counting **rows** (rule 7). `group` on an entry
+    with `count` above 1 is a key to send back as `?group=`: that lists the group's rows one by one (newest first, paged,
+    every filter still applying; a key nobody gave is `422 identity.activity.group_invalid`). A group is `signed_in_as`
+    somebody when **any of its rows** was done in that somebody's session (rule 6). One `GROUP BY` over the actor's
+    rows of the days (type, action and the minute: `DATE_FORMAT` or SQLite's `strftime`, the one thing spelled per
+    database; no window function), then one read of the single rows by id; the group's rows are a range of
+    `created_at` of the actor and time index. Counting the groups costs the same `GROUP BY` as a subquery.
 
 Code: `identity/account/activity.go` (`Admin.Activity`, `ActivityAreas`), `identity/gormstore/activity.go`
 (`ActivityLog`, served by the index `idx_audit_logs_actor_created`), `identity/http/users.go` (`UserActivity`),
-`identity/identity.go` (`WithActivityAreas`).
+`identity/identity.go` (`WithActivityAreas`, `WithActivityValues`, `WithActivityTitles`).
 
 ## IDENTITY-ADMIN-003 — The application's hooks on the users routes
 

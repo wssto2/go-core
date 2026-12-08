@@ -2,9 +2,11 @@ package account
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,20 +40,82 @@ func ActivityActionOf(audit string) ActivityAction {
 	}
 }
 
-// ActivityEntry is one thing a person did: a record they created, changed or
-// deleted.
+// ActivityValue is what a field was before and after a change, as short text.
+type ActivityValue struct {
+	Field  string
+	Before string
+	After  string
+}
+
+// ActivityGroup is what rows share to be one entry of the activity: the record type, the audit
+// action as written and the minute (UTC) they were done in.
+type ActivityGroup struct {
+	RecordType string
+	Action     string
+	Minute     time.Time
+}
+
+// IsZero says whether no group is meant.
+func (g ActivityGroup) IsZero() bool { return g.Minute.IsZero() }
+
+// Key is the group as a client sends it back to list its rows: the minute and the base64 of the type and action.
+func (g ActivityGroup) Key() string {
+	return strconv.FormatInt(g.Minute.Unix()/60, 10) + "." + base64.RawURLEncoding.EncodeToString([]byte(g.RecordType+"\x00"+g.Action))
+}
+
+// ParseActivityGroup reads what Key wrote.
+func ParseActivityGroup(key string) (ActivityGroup, bool) {
+	minute, rest, ok := strings.Cut(key, ".")
+
+	m, err := strconv.ParseInt(minute, 10, 64)
+	if !ok || err != nil || m < 0 || m > 1<<40 {
+		return ActivityGroup{}, false
+	}
+
+	raw, err := base64.RawURLEncoding.DecodeString(rest)
+	if err != nil {
+		return ActivityGroup{}, false
+	}
+
+	recordType, action, ok := strings.Cut(string(raw), "\x00")
+
+	return ActivityGroup{RecordType: recordType, Action: action, Minute: time.Unix(m*60, 0).UTC()}, ok
+}
+
+// ActivityEntry is what a person did: one audit row, or, when several rows of the same record
+// type and action were done in the same minute, those rows as one entry (Count above 1).
 type ActivityEntry struct {
+	// ID is the row's, the newest row's of a group.
 	ID int
 	// Area is the application's name for the kind of record (see ActivityAreas);
 	// the log leaves it empty, Admin.Activity fills it.
 	Area       string
 	RecordType string
-	RecordID   int
-	Action     ActivityAction
-	// SignedInAs is who was signed in as the person when they did it, zero when
-	// nobody was: the entry may be that somebody's.
+	// RecordID is the record's; zero for a group, whose rows are of several records.
+	RecordID int
+	// Action is the audit action as written ("update", "advance_phase"), Kind what it comes to.
+	Action string
+	Kind   ActivityAction
+	// Count is how many rows the entry is. Fields, Values and Title are of a single row: a group has none.
+	Count  int
+	Fields []string
+	Values []ActivityValue
+	// Title is the record's name, from ActivityTitles.
+	Title string
+	// Group is the key (ActivityGroup.Key) that lists the rows of a group; empty for a single row.
+	Group string
+	// SignedInAs is who was signed in as the person when they did it, zero when nobody was: the
+	// entry may be that somebody's. A group has it when any of its rows was done so.
 	SignedInAs int
-	At         time.Time
+	// First and At are the times of the oldest and the newest row.
+	First time.Time
+	At    time.Time
+}
+
+// ActivityTitles names records for the activity: the application's own, by record type.
+type ActivityTitles interface {
+	// Titles returns the names of the records of one type, by id; a record it has no name for is left out.
+	Titles(ctx context.Context, recordType string, ids []int) (map[int]string, error)
 }
 
 // RecordSet selects audit record types: the ones named exactly and the ones
@@ -72,18 +136,23 @@ func (s RecordSet) Has(recordType string) bool {
 // ActivityQuery asks for a page of what a person did, newest first. Within and
 // Outside narrow it by record type (Within empty: every type; Outside: those left
 // out); From is inclusive and To exclusive, zero is open. Limit is the page size.
+// Rows of one record type, action and minute are one entry; Group, when set, lists the rows
+// of one such group instead, each as an entry, and the page and total count those rows.
+// ValuesOf, when set, names for a record type the fields whose values the entries carry.
 type ActivityQuery struct {
-	ActorID int
-	Within  RecordSet
-	Outside RecordSet
-	From    time.Time
-	To      time.Time
-	Offset  int
-	Limit   int
+	ActorID  int
+	Within   RecordSet
+	Outside  RecordSet
+	From     time.Time
+	To       time.Time
+	Group    ActivityGroup
+	ValuesOf func(recordType string) []string
+	Offset   int
+	Limit    int
 }
 
 // ActivityLog reads what people did from the audit trail. Activity returns a
-// page and how many entries match; each entry says who was signed in as the
+// page and how many entries (groups) match; each entry says who was signed in as the
 // person when it was done. The default is gormstore.NewActivityLog.
 type ActivityLog interface {
 	Activity(ctx context.Context, q ActivityQuery) ([]ActivityEntry, int, error)
@@ -217,12 +286,14 @@ func (a ActivityAreas) sets(key string) (within, outside RecordSet, ok bool) {
 	return RecordSet{}, outside, key == OtherArea
 }
 
-// ActivityFilter narrows a person's activity: to an area (empty: every one) and to days,
-// From and To inclusive (zero: open), read as UTC days, the time of day ignored.
+// ActivityFilter narrows a person's activity: to an area (empty: every one), to days,
+// From and To inclusive (zero: open), read as UTC days, the time of day ignored, and to the
+// rows of one group (an entry's Group key; empty: none), which are listed one by one.
 type ActivityFilter struct {
-	Area string
-	From time.Time
-	To   time.Time
+	Area  string
+	From  time.Time
+	To    time.Time
+	Group string
 }
 
 // Activity pages what the person did (IDENTITY-ADMIN-002), newest first, each entry with its area, with
@@ -246,8 +317,17 @@ func (a *Admin) Activity(ctx context.Context, accountID int, f ActivityFilter, p
 		q.Within, q.Outside = within, outside
 	}
 
+	if f.Group != "" {
+		g, ok := ParseActivityGroup(f.Group)
+		if !ok {
+			return nil, 0, invalid("group", ReasonActivityGroupInvalid)
+		}
+
+		q.Group = g
+	}
+
 	paging := p.resolved()
-	q.Offset, q.Limit = p.offset(), paging.PerPage
+	q.Offset, q.Limit, q.ValuesOf = p.offset(), paging.PerPage, a.d.ValuesOf
 
 	rows, total, err := a.d.Activity.Activity(ctx, q)
 	if err != nil {
@@ -256,9 +336,51 @@ func (a *Admin) Activity(ctx context.Context, accountID int, f ActivityFilter, p
 
 	for i := range rows {
 		rows[i].Area = a.d.Areas.AreaOf(rows[i].RecordType)
+		if rows[i].Count > 1 {
+			rows[i].Group = ActivityGroup{RecordType: rows[i].RecordType, Action: rows[i].Action, Minute: rows[i].At.UTC().Truncate(time.Minute)}.Key()
+		}
 	}
 
+	a.title(ctx, rows)
+
 	return rows, total, nil
+}
+
+// title names the records of the single rows, once per record type. A failing lookup is logged
+// and leaves the titles empty: the page is still the activity.
+func (a *Admin) title(ctx context.Context, rows []ActivityEntry) {
+	if a.d.Titles == nil {
+		return
+	}
+
+	var types []string
+
+	ids := map[string][]int{}
+
+	for _, r := range rows {
+		if r.Count == 1 {
+			if _, seen := ids[r.RecordType]; !seen {
+				types = append(types, r.RecordType)
+			}
+
+			ids[r.RecordType] = append(ids[r.RecordType], r.RecordID)
+		}
+	}
+
+	for _, t := range types {
+		names, err := a.d.Titles.Titles(ctx, t, ids[t])
+		if err != nil {
+			a.d.Log.WarnContext(ctx, "identity: activity titles", "record_type", t, "error", err)
+
+			continue
+		}
+
+		for i := range rows {
+			if rows[i].Count == 1 && rows[i].RecordType == t {
+				rows[i].Title = names[rows[i].RecordID]
+			}
+		}
+	}
 }
 
 // query is the actor and the days of the filter, refusing a range that ends before it starts.

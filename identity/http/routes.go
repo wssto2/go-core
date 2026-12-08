@@ -58,7 +58,7 @@ var (
 		CancelEmailChange, OwnSignIns, OwnSessions, RevokeOwnSession, UpdatePreferences,
 	).Types(
 		User{}, PersonRef{}, datatable.ViewCount{}, //nolint:exhaustruct,exhaustruct_v5 // zero by design
-		Statuses, SignInEvents, ChangeActions, ActivityActions, SignInViews, ChangeViews, UserViews, Qualifiers,
+		Statuses, SignInEvents, ChangeActions, ActivityKinds, SignInViews, ChangeViews, UserViews, Qualifiers,
 		route.Enum(account.LastSignInNever, account.LastSignInIdle).As("LastSignInFilter"),
 	)
 )
@@ -76,13 +76,13 @@ const (
 // The fixed sets of values the responses carry, listed in the contract so the
 // generated TypeScript has them as unions.
 var (
-	Statuses        = route.Enum(StatusActive, StatusLocked, StatusInactive)
-	SignInEvents    = route.Enum(account.SignedIn, account.WrongPassword, account.LockedOut, account.RefusedInactive, account.SignedInAs, account.Unlocked, account.SignedOutEverywhere, account.SessionRevoked)
-	ActivityActions = route.Enum(account.ActivityCreated, account.ActivityChanged, account.ActivityDeleted)
-	UserViews       = route.Enum(account.ViewActive, account.ViewLocked, account.ViewInactive, account.ViewAll).As("UserView")
-	SignInViews     = route.Enum(account.SignInsAll, account.SignInsFailed)
-	ChangeViews     = route.Enum(account.ChangesAll, account.ChangesAccess, account.ChangesDetails)
-	ChangeActions   = route.Enum(account.ChangeCreated, account.ChangeUpdated, account.ChangeDeactivated, account.ChangeActivated, account.ChangePassword, account.ChangeEmail, account.ChangeProfile)
+	Statuses      = route.Enum(StatusActive, StatusLocked, StatusInactive)
+	SignInEvents  = route.Enum(account.SignedIn, account.WrongPassword, account.LockedOut, account.RefusedInactive, account.SignedInAs, account.Unlocked, account.SignedOutEverywhere, account.SessionRevoked)
+	ActivityKinds = route.Enum(account.ActivityCreated, account.ActivityChanged, account.ActivityDeleted).As("ActivityKind")
+	UserViews     = route.Enum(account.ViewActive, account.ViewLocked, account.ViewInactive, account.ViewAll).As("UserView")
+	SignInViews   = route.Enum(account.SignInsAll, account.SignInsFailed)
+	ChangeViews   = route.Enum(account.ChangesAll, account.ChangesAccess, account.ChangesDetails)
+	ChangeActions = route.Enum(account.ChangeCreated, account.ChangeUpdated, account.ChangeDeactivated, account.ChangeActivated, account.ChangePassword, account.ChangeEmail, account.ChangeProfile)
 )
 
 // Qualifiers is authz.Qualifier, an int the wire writes as "own" | "own_location" | "all":
