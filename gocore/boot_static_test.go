@@ -24,14 +24,17 @@ func TestServeStaticHidesSourceMaps(t *testing.T) {
 
 	engine := gin.New()
 	serveStatic(engine, "/dist", dir)
+	engine.NoRoute(func(ctx *gin.Context) { ctx.Data(http.StatusOK, "text/html", []byte("shell")) }) // the SPA's
 
 	for path, want := range map[string]int{
 		"/dist/assets/main.js":     http.StatusOK,
 		"/dist/assets/main.js.map": http.StatusNotFound,
 		"/dist/assets/absent.js":   http.StatusNotFound,
+		"/dist/assets/":            http.StatusNotFound,
 	} {
 		rec := httptest.NewRecorder()
 		engine.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 		assert.Equal(t, want, rec.Code, path)
+		assert.NotContains(t, rec.Body.String(), "shell", path+": not the SPA page") // Safari would not reload for it
 	}
 }

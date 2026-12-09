@@ -98,6 +98,7 @@ func TestWithSPA_UsesConventionDefaultsAndRendersState(t *testing.T) {
 	assert.Contains(t, body, `/frontend/dist/assets/main-abc123.js`)
 	assert.Contains(t, body, `/frontend/dist/assets/main-def456.css`)
 	assert.Contains(t, body, `window.APP_STATE = {"path":"/dashboard"}`)
+	assert.Equal(t, "no-cache", w.Header().Get("Cache-Control"), "the shell is revalidated")
 }
 
 func TestWithSPA_DefaultsAPIPrefixToSlashAPI(t *testing.T) {

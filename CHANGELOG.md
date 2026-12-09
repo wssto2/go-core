@@ -1,6 +1,14 @@
 # Changelog
 
-## v1.28.7 (unreleased)
+## v1.28.8 (2026-12-09)
+
+### Fixed
+
+- gocore: **a missing static file is a 404, not the SPA shell.** gin's `StaticFS` handed a miss to the NoRoute handler, so after a deploy the old page's import of a replaced chunk got the shell with 200; Safari rejects that as a wrong MIME type, not a failed fetch, and the application did not reload to the new build. Backport of main's static handler (without its immutable cache).
+- frontend: **the SPA shell is sent with `Cache-Control: no-cache`**, so a browser never keeps the previous build's page.
+- arv-next: after a deploy, the installed app's links did nothing in Safari until it was restarted.
+
+## v1.28.7 (2026-12-08)
 
 ### Changed
 
