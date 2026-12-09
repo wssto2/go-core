@@ -222,6 +222,8 @@ func RegisterSPA(engine *gin.Engine, cfg SPAConfig, log *slog.Logger) {
 		nonce, _ := ctx.Get("nonce")
 		log.Info("frontend: SPA rendering", "path", ctx.Request.URL.Path, "nonce", nonce)
 
+		// Revalidated on every load, so the page after a deploy names the new build's files, never the old ones.
+		ctx.Header("Cache-Control", "no-cache")
 		ctx.HTML(200, cfg.TemplateName, gin.H{
 			"Assets":   assets,
 			"AppState": appState,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- frontend: **the SPA shell is sent with `Cache-Control: no-cache`.** It had no caching header, so a browser was free to keep the previous build's page, which names files a deploy removed. Hashed assets keep their year-long `immutable`, and a missing one stays a 404. arv-next: after a deploy, the installed app's links did nothing until it was restarted.
+
 ### Added
 
 - identity: **the activity of a person says what was done.** `ActivityEntry` and the `ActivityRow` of `GET /v1/iam/users/:id/activity` carry the audit `action` as written (`advance_phase`, `photo.upload`), `kind` (created/changed/deleted), the changed `fields`, `values` (`identity.WithActivityValues(func(recordType string) []string)`: old and new text of the fields it lists, never a password/token/secret key: new `audit.Sensitive`), a `title` (`identity.WithActivityTitles`, `Titles(ctx, recordType, ids)` once per record type of a page; an error logs and leaves it empty) and, for rows of the same actor, record type, action and minute, one entry with `count`, `first_at`, `created_at` and a `group` key; `?group=` lists that group's rows one by one. Pages and the total count groups, `meta.views` rows. `account.ActivityQuery` gains `Group` and `ValuesOf`, `AdminDeps` gains `ValuesOf`, `Titles` and `Log`, `identitytest.WithActivity`; the memory and SQL logs and `storetest` follow. Works on SQLite, MySQL 9.4 and MariaDB 10.3 (one `GROUP BY`, no window function). arv-next: "Radnje" read "Promijenila zapis" for everything and an import of 3,164 leads filled 158 pages.

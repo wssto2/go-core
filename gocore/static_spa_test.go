@@ -102,6 +102,7 @@ func TestSPAStaticFilesDiskAndFS(t *testing.T) {
 			page := spaGet(t, app, "/admin/some/screen")
 			assert.Equal(t, http.StatusOK, page.Code)
 			assert.Contains(t, page.Body.String(), "shell /admin/assets/assets/main-abc.js")
+			assert.Equal(t, "no-cache", page.Header().Get("Cache-Control"), "the shell is revalidated, so a deploy's page names its own files")
 		})
 	}
 }
