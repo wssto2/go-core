@@ -98,20 +98,20 @@ type RoleChangeActor struct {
 	Name string     `json:"name"`
 }
 
-// NameChange is a rename.
-type NameChange struct {
+// RoleNameChange is a rename.
+type RoleNameChange struct {
 	Before string `json:"before"`
 	After  string `json:"after"`
 }
 
-// AttrsChange is a change of the attribute constraints.
-type AttrsChange struct {
+// RoleAttrsChange is a change of the attribute constraints.
+type RoleAttrsChange struct {
 	Before map[string][]string `json:"before"`
 	After  map[string][]string `json:"after"`
 }
 
-// Requalified is a permission that stayed granted at another qualifier.
-type Requalified struct {
+// RoleRequalified is a permission that stayed granted at another qualifier.
+type RoleRequalified struct {
 	Permission string `json:"permission"`
 	Before     string `json:"before"`
 	After      string `json:"after"`
@@ -120,16 +120,16 @@ type Requalified struct {
 // RoleChange is one entry of GET /iam/roles/:ref/changes. ID is 0 for the derived entry of a role created
 // outside the application; Actor is null when no one made the change; Name and Attrs are null unless they changed.
 type RoleChange struct {
-	ID          int              `json:"id"`
-	Action      string           `json:"action"`
-	Actor       *RoleChangeActor `json:"actor"`
-	Name        *NameChange      `json:"name"`
-	Attrs       *AttrsChange     `json:"attrs"`
-	Added       []Grant          `json:"added"`
-	Removed     []Grant          `json:"removed"`
-	Requalified []Requalified    `json:"requalified"`
-	Holders     int              `json:"holders"`
-	CreatedAt   time.Time        `json:"created_at"`
+	ID          int               `json:"id"`
+	Action      string            `json:"action"`
+	Actor       *RoleChangeActor  `json:"actor"`
+	Name        *RoleNameChange   `json:"name"`
+	Attrs       *RoleAttrsChange  `json:"attrs"`
+	Added       []Grant           `json:"added"`
+	Removed     []Grant           `json:"removed"`
+	Requalified []RoleRequalified `json:"requalified"`
+	Holders     int               `json:"holders"`
+	CreatedAt   time.Time         `json:"created_at"`
 }
 
 // GrantDifference is a permission both roles grant, at different qualifiers.
@@ -340,7 +340,7 @@ func roleChangesPage(c admin.RoleChanges) datatable.DatatableResult[RoleChange] 
 	for i, ch := range c.Changes {
 		row := RoleChange{
 			ID: ch.ID, Action: ch.Action, Added: grantsOf(ch.Added), Removed: grantsOf(ch.Removed),
-			Requalified: make([]Requalified, len(ch.Requalified)), Holders: ch.Holders, CreatedAt: ch.At.UTC(),
+			Requalified: make([]RoleRequalified, len(ch.Requalified)), Holders: ch.Holders, CreatedAt: ch.At.UTC(),
 		}
 
 		if ch.Actor != nil {
@@ -348,15 +348,15 @@ func roleChangesPage(c admin.RoleChanges) datatable.DatatableResult[RoleChange] 
 		}
 
 		if ch.Name != nil {
-			row.Name = &NameChange{Before: ch.Name.Before, After: ch.Name.After}
+			row.Name = &RoleNameChange{Before: ch.Name.Before, After: ch.Name.After}
 		}
 
 		if ch.Attrs != nil {
-			row.Attrs = &AttrsChange{Before: ch.Attrs.Before, After: ch.Attrs.After}
+			row.Attrs = &RoleAttrsChange{Before: ch.Attrs.Before, After: ch.Attrs.After}
 		}
 
 		for j, q := range ch.Requalified {
-			row.Requalified[j] = Requalified{Permission: q.Permission, Before: q.Before.String(), After: q.After.String()}
+			row.Requalified[j] = RoleRequalified{Permission: q.Permission, Before: q.Before.String(), After: q.After.String()}
 		}
 
 		rows[i] = row
