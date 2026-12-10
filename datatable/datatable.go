@@ -79,6 +79,7 @@ func (d *Datatable[T]) WithSearchableFields(fields []string) *Datatable[T] {
 // (database.EscapeLike) yourself.
 func (d *Datatable[T]) WithSearchCondition(cond func(word string) (string, []any)) *Datatable[T] {
 	d.searchConditions = append(d.searchConditions, cond)
+
 	return d
 }
 
@@ -314,12 +315,14 @@ func (d *Datatable[T]) Get(ctx context.Context) (*DatatableResult[T], error) {
 				escaped := database.EscapeLike(word)
 				values = append(values, "%"+escaped+"%")
 			}
+
 			for _, cond := range d.searchConditions {
 				if sql, args := cond(word); sql != "" {
 					wordConditions = append(wordConditions, "("+sql+")")
 					values = append(values, args...)
 				}
 			}
+
 			if len(wordConditions) == 0 {
 				continue
 			}
