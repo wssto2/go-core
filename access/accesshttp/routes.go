@@ -13,6 +13,7 @@ import (
 	"github.com/wssto2/go-core/apperr"
 	"github.com/wssto2/go-core/authz"
 	"github.com/wssto2/go-core/authz/authzhttp"
+	"github.com/wssto2/go-core/datatable"
 	"github.com/wssto2/go-core/route"
 )
 
@@ -20,6 +21,14 @@ import (
 // one.
 type RoleInput struct {
 	Ref string `path:"ref" validation:"required|max:64"`
+}
+
+// RoleChangesInput is a page of the changes made to a custom role, newest first. Page starts at 1 and PerPage
+// defaults to 20, at most 100 (the paging of a person's changes).
+type RoleChangesInput struct {
+	Ref     string `path:"ref"       validation:"required|max:64"`
+	Page    int    `query:"page"     json:"page,omitempty"`
+	PerPage int    `query:"per_page" json:"per_page,omitempty"`
 }
 
 // CompareInput names the custom role and the predefined one to compare it with.
@@ -93,6 +102,7 @@ type Routes struct {
 	ListRoles     route.Route[route.None, RoleList]
 	ShowRole      route.Route[RoleInput, Role]
 	RoleHolders   route.Route[RoleInput, RoleHolders]
+	RoleChanges   route.Route[RoleChangesInput, datatable.DatatableResult[RoleChange]]
 	CompareRole   route.Route[CompareInput, RoleComparison]
 	CreateRole    route.Route[CreateRoleInput, Role]
 	UpdateRole    route.Route[UpdateRoleInput, Role]
@@ -118,14 +128,15 @@ func Declare() *Routes {
 	roles, users := base+"/iam/roles", base+"/iam/users/:id"
 
 	r := &Routes{
-		ListRoles:     route.Get[route.None, RoleList](roles).Name("access.roles.list").Requires(admin.ViewRoles),
-		ShowRole:      route.Get[RoleInput, Role](roles + "/:ref").Name("access.roles.show").Requires(admin.ViewRoles),
-		RoleHolders:   route.Get[RoleInput, RoleHolders](roles + "/:ref/holders").Name("access.roles.holders").Requires(admin.ViewRoles),
-		CompareRole:   route.Get[CompareInput, RoleComparison](roles + "/:ref/compare").Name("access.roles.compare").Requires(admin.ViewRoles),
-		CreateRole:    route.Post[CreateRoleInput, Role](roles).Name("access.roles.create").Requires(admin.ManageRoles),
-		UpdateRole:    route.Put[UpdateRoleInput, Role](roles + "/:ref").Name("access.roles.update").Requires(admin.ManageRoles),
-		DeleteRole:    route.Delete[RoleInput, route.Empty](roles + "/:ref").Name("access.roles.delete").Requires(admin.DeleteRoles),
-		ReplaceRole:   route.Post[ReplaceRoleInput, Replaced](roles + "/:ref/replace").Name("access.roles.replace").Requires(admin.ManageRoles),
+		ListRoles:   route.Get[route.None, RoleList](roles).Name("access.roles.list").Requires(admin.ViewRoles),
+		ShowRole:    route.Get[RoleInput, Role](roles + "/:ref").Name("access.roles.show").Requires(admin.ViewRoles),
+		RoleHolders: route.Get[RoleInput, RoleHolders](roles + "/:ref/holders").Name("access.roles.holders").Requires(admin.ViewRoles),
+		RoleChanges: route.Get[RoleChangesInput, datatable.DatatableResult[RoleChange]](roles + "/:ref/changes").Name("access.roles.changes").Requires(admin.ViewRoles),
+		CompareRole: route.Get[CompareInput, RoleComparison](roles + "/:ref/compare").Name("access.roles.compare").Requires(admin.ViewRoles),
+		CreateRole:  route.Post[CreateRoleInput, Role](roles).Name("access.roles.create").Requires(admin.ManageRoles),
+		UpdateRole:  route.Put[UpdateRoleInput, Role](roles + "/:ref").Name("access.roles.update").Requires(admin.ManageRoles),
+		DeleteRole:  route.Delete[RoleInput, route.Empty](roles + "/:ref").Name("access.roles.delete").Requires(admin.DeleteRoles),
+		ReplaceRole: route.Post[ReplaceRoleInput, Replaced](roles + "/:ref/replace").Name("access.roles.replace").Requires(admin.ManageRoles),
 		BindableRoles: route.Get[BindableInput, BindableRoles](base + "/iam/bindable-roles").
 			Name("access.bindable").Authenticated(),
 		SubjectAccess: route.Get[SubjectInput, SubjectAccess](users + "/access").Name("access.subjects.access").Requires(admin.ViewAccess),
@@ -136,7 +147,7 @@ func Declare() *Routes {
 	}
 
 	r.group = route.Group("access",
-		r.ListRoles, r.ShowRole, r.RoleHolders, r.CompareRole, r.CreateRole, r.UpdateRole, r.DeleteRole, r.ReplaceRole,
+		r.ListRoles, r.ShowRole, r.RoleHolders, r.RoleChanges, r.CompareRole, r.CreateRole, r.UpdateRole, r.DeleteRole, r.ReplaceRole,
 		r.BindableRoles, r.SubjectAccess, r.SubjectScopes, r.Bind, r.Unbind, r.MyAccess,
 	).Types(SubjectKinds)
 
@@ -158,6 +169,7 @@ func (r *Routes) To(roles *admin.Roles, bindings *admin.Bindings, engine *authz.
 		r.ListRoles.To(h.listRoles),
 		r.ShowRole.To(h.showRole),
 		r.RoleHolders.To(h.roleHolders),
+		r.RoleChanges.To(h.roleChanges),
 		r.CompareRole.To(h.compareRole),
 		r.CreateRole.To(h.createRole),
 		r.UpdateRole.To(h.updateRole),
@@ -198,6 +210,15 @@ func (h handlers) showRole(ctx context.Context, in RoleInput) (Role, error) {
 	}
 
 	return RoleOf(view), nil
+}
+
+func (h handlers) roleChanges(ctx context.Context, in RoleChangesInput) (datatable.DatatableResult[RoleChange], error) {
+	changes, err := h.roles.Changes(ctx, in.Ref, in.Page, in.PerPage)
+	if err != nil {
+		return datatable.DatatableResult[RoleChange]{}, err
+	}
+
+	return roleChangesPage(changes), nil
 }
 
 func (h handlers) roleHolders(ctx context.Context, in RoleInput) (RoleHolders, error) {

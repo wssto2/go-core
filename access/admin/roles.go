@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/wssto2/go-core/apperr"
@@ -378,4 +381,180 @@ func (r *Roles) custom(ctx context.Context, ref string) (authz.Role, error) {
 	}
 
 	return role, nil
+}
+
+// MaxPerPage is the most changes a page of Changes may have.
+const MaxPerPage = 100
+
+// Changes lists what was done to a custom role, newest first, from the audit trail the store keeps. A
+// predefined role has none. A role created outside the application (no "create" change) ends with one derived
+// entry, dated by the role's own row, so its list never starts in the middle of its story.
+func (r *Roles) Changes(ctx context.Context, ref string, page, perPage int) (RoleChanges, error) {
+	if err := r.cfg.Engine.Require(ctx, ViewRoles); err != nil {
+		return RoleChanges{}, err
+	}
+
+	role, err := r.role(ctx, ref)
+	if err != nil {
+		return RoleChanges{}, err
+	}
+
+	page = max(page, 1)
+	if perPage < 1 {
+		perPage = 20
+	}
+
+	perPage = min(perPage, MaxPerPage)
+	out := RoleChanges{Changes: []RoleChange{}, Page: page, PerPage: perPage}
+
+	if role.Predefined() {
+		return out, nil
+	}
+
+	offset := (page - 1) * perPage
+
+	history, err := r.cfg.Store.RoleChanges(ctx, role.ID, offset, perPage)
+	if err != nil {
+		if errors.Is(err, authz.ErrRoleNotFound) {
+			return RoleChanges{}, apperr.NotFoundFrom(err)
+		}
+
+		return RoleChanges{}, apperr.Internal(fmt.Errorf("access: changes of %s: %w", ref, err))
+	}
+
+	out.Total = history.Total
+	for _, c := range history.Changes {
+		out.Changes = append(out.Changes, changeOf(c))
+	}
+
+	if !history.Created {
+		out.Total++
+
+		if offset <= history.Total && history.Total < offset+perPage {
+			out.Changes = append(out.Changes, changeOf(originOf(role, history)))
+		}
+	}
+
+	return out, r.nameActors(ctx, out.Changes)
+}
+
+// originOf is the create of a role the audit trail never saw made: by the role row's creator, with the earliest
+// grants known.
+func originOf(role authz.Role, history authz.RoleHistory) authz.RoleChange {
+	first := history.Earliest
+	if first == nil {
+		first = &authz.RoleState{Name: role.Name, Grants: role.Grants, Attrs: role.Attrs}
+	}
+
+	origin := authz.RoleChange{Action: "create", After: first, At: history.CreatedAt}
+	if history.CreatedBy > 0 {
+		origin.Actor = authz.Subject{Kind: authz.KindUser, ID: history.CreatedBy}
+	}
+
+	return origin
+}
+
+// nameActors fills the name of each actor from the directory, one lookup for the page.
+func (r *Roles) nameActors(ctx context.Context, changes []RoleChange) error {
+	var subjects []authz.Subject
+
+	for _, c := range changes {
+		if c.Actor != nil {
+			subjects = append(subjects, c.Actor.Subject)
+		}
+	}
+
+	if len(subjects) == 0 {
+		return nil
+	}
+
+	names, err := r.subjectNames(ctx, subjects)
+	if err != nil {
+		return err
+	}
+
+	for _, c := range changes {
+		if c.Actor != nil {
+			c.Actor.Name = names[c.Actor.Subject]
+		}
+	}
+
+	return nil
+}
+
+func changeOf(c authz.RoleChange) RoleChange {
+	out := RoleChange{
+		ID: c.ID, Action: c.Action, Holders: c.Holders, At: c.At,
+	}
+
+	if c.Actor.Valid() {
+		out.Actor = &RoleActor{Subject: c.Actor}
+	}
+
+	before, after := c.Before, c.After
+	if before == nil {
+		before = &authz.RoleState{}
+	}
+
+	if after == nil {
+		after = &authz.RoleState{}
+	}
+
+	if c.Before != nil && c.After != nil {
+		if before.Name != after.Name {
+			out.Name = &NameChange{Before: before.Name, After: after.Name}
+		}
+
+		if !maps.EqualFunc(before.Attrs, after.Attrs, slices.Equal) {
+			out.Attrs = &AttrsChange{Before: nonNilAttrs(before.Attrs), After: nonNilAttrs(after.Attrs)}
+		}
+	}
+
+	out.Added, out.Removed, out.Requalified = diffGrants(before.Grants, after.Grants)
+
+	return out
+}
+
+func nonNilAttrs(a map[string][]string) map[string][]string {
+	if a == nil {
+		return map[string][]string{}
+	}
+
+	return a
+}
+
+// diffGrants says which permissions were added, removed or kept at another qualifier, each sorted by permission.
+func diffGrants(before, after []authz.Grant) ([]authz.Grant, []authz.Grant, []Requalified) {
+	added, removed, requalified := []authz.Grant{}, []authz.Grant{}, []Requalified{}
+	was := map[string]authz.Qualifier{}
+	for _, g := range before {
+		was[g.Permission] = g.Qualifier
+	}
+
+	now := map[string]authz.Qualifier{}
+	for _, g := range after {
+		now[g.Permission] = g.Qualifier
+	}
+
+	for _, g := range after {
+		switch q, had := was[g.Permission]; {
+		case !had:
+			added = append(added, g)
+		case q != g.Qualifier:
+			requalified = append(requalified, Requalified{Permission: g.Permission, Before: q, After: g.Qualifier})
+		}
+	}
+
+	for _, g := range before {
+		if _, kept := now[g.Permission]; !kept {
+			removed = append(removed, g)
+		}
+	}
+
+	byPermission := func(a, b authz.Grant) int { return strings.Compare(a.Permission, b.Permission) }
+	slices.SortStableFunc(added, byPermission)
+	slices.SortStableFunc(removed, byPermission)
+	slices.SortStableFunc(requalified, func(a, b Requalified) int { return strings.Compare(a.Permission, b.Permission) })
+
+	return added, removed, requalified
 }

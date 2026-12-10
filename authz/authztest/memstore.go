@@ -20,16 +20,28 @@ type MemoryStore struct {
 	nextRole int
 	nextBind int
 	now      func() time.Time
+	log      map[int][]authz.RoleChange // per role, oldest first
+	created  map[int]roleOrigin
+}
+
+type roleOrigin struct {
+	by int
+	at time.Time
 }
 
 // NewMemoryStore returns an empty store.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{roles: map[int]authz.Role{}, bindings: map[int]authz.Binding{}, now: time.Now}
+	return &MemoryStore{
+		roles: map[int]authz.Role{}, bindings: map[int]authz.Binding{}, now: time.Now,
+		log: map[int][]authz.RoleChange{}, created: map[int]roleOrigin{},
+	}
 }
 
 var (
 	_ authz.Store       = (*MemoryStore)(nil)
 	_ authz.HolderStore = (*MemoryStore)(nil)
+
+	_ authz.RoleChangeStore = (*MemoryStore)(nil)
 )
 
 func copyRole(r authz.Role) authz.Role {
@@ -75,7 +87,7 @@ func (m *MemoryStore) ListRoles(_ context.Context) ([]authz.Role, error) {
 }
 
 // SaveRole implements authz.Store.
-func (m *MemoryStore) SaveRole(_ context.Context, _ authz.Subject, role authz.Role) (authz.Role, error) {
+func (m *MemoryStore) SaveRole(_ context.Context, actor authz.Subject, role authz.Role) (authz.Role, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if role.ID == 0 {
@@ -85,12 +97,19 @@ func (m *MemoryStore) SaveRole(_ context.Context, _ authz.Subject, role authz.Ro
 		return authz.Role{}, fmt.Errorf("%w: id %d", authz.ErrRoleNotFound, role.ID)
 	}
 	role.Key, role.Computed = "", nil
+	before, action := (*authz.RoleState)(nil), "create"
+	if old, ok := m.roles[role.ID]; ok {
+		before, action = stateOf(old), "update"
+	} else {
+		m.created[role.ID] = roleOrigin{by: actor.ID, at: m.now().UTC()}
+	}
 	m.roles[role.ID] = copyRole(role)
+	m.record(role.ID, actor, action, before, stateOf(role))
 	return copyRole(role), nil
 }
 
 // DeleteRole implements authz.Store.
-func (m *MemoryStore) DeleteRole(_ context.Context, _ authz.Subject, id int) error {
+func (m *MemoryStore) DeleteRole(_ context.Context, actor authz.Subject, id int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.roles[id]; !ok {
@@ -99,8 +118,49 @@ func (m *MemoryStore) DeleteRole(_ context.Context, _ authz.Subject, id int) err
 	if len(m.filterBindings(func(b authz.Binding) bool { return b.Role.ID == id })) > 0 {
 		return fmt.Errorf("%w: id %d", authz.ErrRoleInUse, id)
 	}
+	m.record(id, actor, "delete", stateOf(m.roles[id]), nil)
 	delete(m.roles, id)
 	return nil
+}
+
+// record appends to the role's log. The caller holds mu.
+func (m *MemoryStore) record(id int, actor authz.Subject, action string, before, after *authz.RoleState) {
+	holders := map[authz.Subject]bool{}
+	for _, b := range m.filterBindings(func(b authz.Binding) bool { return b.Role.ID == id }) {
+		holders[b.Subject] = true
+	}
+	n := 0
+	for _, l := range m.log {
+		n += len(l)
+	}
+	m.log[id] = append(m.log[id], authz.RoleChange{
+		ID: n + 1, Action: action, Actor: actor, Before: before, After: after, Holders: len(holders), At: m.now().UTC(),
+	})
+}
+
+func stateOf(r authz.Role) *authz.RoleState {
+	r = copyRole(r)
+	return &authz.RoleState{Name: r.Name, Grants: r.Grants, Attrs: r.Attrs}
+}
+
+// RoleChanges implements authz.RoleChangeStore.
+func (m *MemoryStore) RoleChanges(_ context.Context, id, offset, limit int) (authz.RoleHistory, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.roles[id]; !ok {
+		return authz.RoleHistory{}, fmt.Errorf("%w: id %d", authz.ErrRoleNotFound, id)
+	}
+	log := m.log[id]
+	origin := m.created[id]
+	out := authz.RoleHistory{Total: len(log), CreatedBy: origin.by, CreatedAt: origin.at}
+	if len(log) > 0 {
+		out.Earliest = log[0].Before
+		out.Created = log[0].Action == "create"
+	}
+	for i := len(log) - 1 - offset; i >= 0 && len(out.Changes) < limit; i-- {
+		out.Changes = append(out.Changes, log[i])
+	}
+	return out, nil
 }
 
 // Binding implements authz.Store.

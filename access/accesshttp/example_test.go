@@ -28,7 +28,7 @@ func ExampleRoutes_Contract() {
 	group := accesshttp.Declare().Contract()
 
 	fmt.Println(group.Name(), len(group.Specs()), "routes")
-	// Output: access 14 routes
+	// Output: access 15 routes
 }
 
 // To binds the services to the declared routes; access.Install does it and hands
@@ -40,5 +40,5 @@ func ExampleRoutes_To() {
 
 	bound := routes.To(roles, nil, nil)
 	fmt.Println(len(bound), "handlers")
-	// Output: 14 handlers
+	// Output: 15 handlers
 }

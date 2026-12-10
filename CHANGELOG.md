@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- access: **a role's changes.** `GET /v1/iam/roles/:ref/changes?page=&per_page=` (`access.roles.changes`, `iam.role:view`, `Roles.Changes`) lists who changed a custom role, newest first: the grants added, removed or given another qualifier, a rename, changed attrs, how many held the role, from the `audit_logs` rows `authz/gormstore` already writes (nothing new is stored, no migration). A role inserted outside the application ends with a derived create entry. New `authz.RoleChangeStore` (`RoleChanges(ctx, id, offset, limit)`), part of `admin.Store`: a custom `admin.Store` must implement it; `gormstore.Store` and `authztest.MemoryStore` do. Generated: `RoleChange`, `RoleChangeActor`, `NameChange`, `AttrsChange`, `Requalified`, `RoleChangesInput`, `routes.rolesChanges`.
+
 ## v1.28.8 (2026-12-09)
 
 ### Fixed

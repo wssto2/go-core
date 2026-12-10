@@ -80,3 +80,32 @@ func TestDealershipIsFreshOnEachCall(t *testing.T) {
 	assert.Equal(t, a.Catalogue.Len()-1, b.Catalogue.Len(), "samples do not share state")
 	assert.Equal(t, "Rabljena vozila", b.Modules["usedvehicle.evaluation:view"])
 }
+
+func TestMemoryStoreKeepsARoleLog(t *testing.T) {
+	m := authztest.NewMemoryStore()
+	ctx := context.Background()
+	actor := authz.Subject{Kind: authz.KindUser, ID: 4}
+
+	role, err := m.SaveRole(ctx, actor, authz.Role{Name: "A", Grants: authz.Grants(authz.QualifierAll, "x:view")})
+	require.NoError(t, err)
+	role.Name = "B"
+	_, err = m.SaveRole(ctx, actor, role)
+	require.NoError(t, err)
+
+	h, err := m.RoleChanges(ctx, role.ID, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, h.Changes, 2)
+	assert.Equal(t, 2, h.Total)
+	assert.True(t, h.Created)
+	assert.Equal(t, 4, h.CreatedBy)
+	assert.Equal(t, []string{"update", "create"}, []string{h.Changes[0].Action, h.Changes[1].Action}, "newest first")
+	assert.Equal(t, "A", h.Changes[0].Before.Name)
+
+	page, err := m.RoleChanges(ctx, role.ID, 1, 5)
+	require.NoError(t, err)
+	require.Len(t, page.Changes, 1)
+	assert.Equal(t, "create", page.Changes[0].Action)
+
+	_, err = m.RoleChanges(ctx, 99, 0, 5)
+	assert.ErrorIs(t, err, authz.ErrRoleNotFound)
+}

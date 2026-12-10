@@ -26,7 +26,7 @@ func catalogue() *authz.Catalogue {
 	must("iam.role:delete", authz.Sensitive(), authz.Requires("iam.role:view"))
 	must("iam.user:view")
 	must("iam.user:manage", authz.Sensitive(), authz.Requires("iam.user:view"))
-	must("crm.lead:view", authz.Ownable("crm.lead"))
+	must("crm.lead:view", authz.Ownable("crm.lead"), authz.Attributes("vehiclekind"))
 	must("crm.customer:view")
 	must("system.job:run", authz.System())
 	must("report.group:view", authz.OrganizationOnly())

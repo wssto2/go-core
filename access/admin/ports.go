@@ -11,6 +11,7 @@ import (
 type Store interface {
 	authz.Store
 	authz.HolderStore
+	authz.RoleChangeStore
 }
 
 // Transactor runs fn in one database transaction. database.Transactor is one;
