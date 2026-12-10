@@ -534,7 +534,7 @@ func TestGet_SearchConditionIsORedWithTheFields(t *testing.T) {
 	result, err := dt.Get(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, int64(1), result.Total)
-	assert.Equal(t, 1, int(result.Data[0].ID))
+	assert.Equal(t, 1, result.Data[0].ID)
 
 	params.Search = "article"
 	result, err = datatable.New[Article](db, params).
