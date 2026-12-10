@@ -158,3 +158,15 @@ func TestRecordContextMetadataOnEveryEntry(t *testing.T) {
 		t.Fatalf("the entry's own metadata wins: %+v", repo.entries[1])
 	}
 }
+
+func TestSystemJob(t *testing.T) {
+	if _, ok := audit.SystemJob(context.Background()); ok {
+		t.Fatal("unmarked context reported a job")
+	}
+	if job, ok := audit.SystemJob(audit.AsSystem(context.Background(), "vega-import")); !ok || job != "vega-import" {
+		t.Fatalf("AsSystem: %q %v", job, ok)
+	}
+	if job, ok := audit.SystemJob(audit.AsSystemEvenSignedIn(context.Background(), "seed")); !ok || job != "seed" {
+		t.Fatalf("AsSystemEvenSignedIn: %q %v", job, ok)
+	}
+}

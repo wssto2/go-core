@@ -38,6 +38,15 @@ func AsSystemEvenSignedIn(ctx context.Context, job string) context.Context {
 	return context.WithValue(ctx, systemKey{}, systemMark{job: job, always: true})
 }
 
+// SystemJob returns the job name ctx was marked with by AsSystem or AsSystemEvenSignedIn, for a caller that keeps
+// its own record of who acted (a domain history table). It does not check for a signed-in person: that caller
+// decides who wins.
+func SystemJob(ctx context.Context) (string, bool) {
+	mark, ok := ctx.Value(systemKey{}).(systemMark)
+
+	return mark.job, ok
+}
+
 // WithContextMetadata adds metadata to every entry recorded under ctx (an entry's own WithMetadata wins on a shared
 // key): a job states once, for instance, who queued it.
 func WithContextMetadata(ctx context.Context, meta map[string]any) context.Context {
