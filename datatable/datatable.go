@@ -20,6 +20,7 @@ type Datatable[T any] struct {
 	columnAliases    map[string]string
 	queryParams      QueryParams
 	searchableFields []string
+	searchConditions []func(word string) (string, []any)
 	filters          []Filter
 	views            []View
 	authorExtractIDs func(row T) []int
@@ -69,6 +70,15 @@ func (d *Datatable[T]) WithColumns(columns []string) *Datatable[T] {
 
 func (d *Datatable[T]) WithSearchableFields(fields []string) *Datatable[T] {
 	d.searchableFields = fields
+	return d
+}
+
+// WithSearchCondition adds a condition to the search that a column cannot express (a match on a related
+// table). For each search word, cond returns SQL with its arguments, OR-ed with the searchable fields'
+// conditions; an empty SQL skips that word. The word arrives as typed: escape it for LIKE
+// (database.EscapeLike) yourself.
+func (d *Datatable[T]) WithSearchCondition(cond func(word string) (string, []any)) *Datatable[T] {
+	d.searchConditions = append(d.searchConditions, cond)
 	return d
 }
 
@@ -272,7 +282,7 @@ func (d *Datatable[T]) Get(ctx context.Context) (*DatatableResult[T], error) {
 	//   concat:col1,col2        — concatenate columns with a space separator
 	//   concatws:SEP,col1,col2  — concatenate columns with a custom separator
 	//   (plain)                 — single column
-	if d.queryParams.Search != "" && len(d.searchableFields) > 0 {
+	if d.queryParams.Search != "" && (len(d.searchableFields) > 0 || len(d.searchConditions) > 0) {
 		like := likeOp(d.dialect)
 		words := strings.Fields(d.queryParams.Search)
 		for _, word := range words {
@@ -303,6 +313,15 @@ func (d *Datatable[T]) Get(ctx context.Context) (*DatatableResult[T], error) {
 				}
 				escaped := database.EscapeLike(word)
 				values = append(values, "%"+escaped+"%")
+			}
+			for _, cond := range d.searchConditions {
+				if sql, args := cond(word); sql != "" {
+					wordConditions = append(wordConditions, "("+sql+")")
+					values = append(values, args...)
+				}
+			}
+			if len(wordConditions) == 0 {
+				continue
 			}
 			clause := "(" + strings.Join(wordConditions, " OR ") + ")"
 			applyBoth(func(q *gorm.DB) *gorm.DB {

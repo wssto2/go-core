@@ -511,3 +511,37 @@ func TestGet_ConcatWSSearch_MultipleMatches(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), result.Total) // INV/2024 and INV/2023
 }
+
+func TestGet_SearchConditionIsORedWithTheFields(t *testing.T) {
+	db := testDB(t)
+	params := datatable.QueryParams{
+		Page: 1, PerPage: 10,
+		Search: "zzz-no-title", OrderCol: "id", OrderDir: "asc",
+		Filters: map[string]string{},
+	}
+
+	dt := datatable.New[Article](db, params).
+		WithColumns([]string{"id", "title", "status"}).
+		WithSearchableFields([]string{"title"}).
+		WithSearchCondition(func(word string) (string, []any) {
+			if word != "zzz-no-title" {
+				return "", nil
+			}
+
+			return "articles.id = ?", []any{1}
+		})
+
+	result, err := dt.Get(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	assert.Equal(t, 1, int(result.Data[0].ID))
+
+	params.Search = "article"
+	result, err = datatable.New[Article](db, params).
+		WithColumns([]string{"id", "title", "status"}).
+		WithSearchableFields([]string{"title"}).
+		WithSearchCondition(func(string) (string, []any) { return "", nil }).
+		Get(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), result.Total, "a skipped condition leaves the fields' search as it was")
+}
