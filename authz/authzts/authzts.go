@@ -22,11 +22,10 @@ type Options struct {
 }
 
 // Render returns the TypeScript source for the catalogue. The output is
-// deterministic (permissions sorted by identifier), so a regenerate-and-diff
+// deterministic (permissions in the order the catalogue defined them, `requires` sorted), so a regenerate-and-diff
 // check in CI is stable.
 func Render(cat *authz.Catalogue, opts Options) string {
 	perms := cat.All()
-	slices.SortFunc(perms, func(a, b authz.Permission) int { return strings.Compare(a.ID, b.ID) })
 	ids := make([]string, len(perms))
 	for i, p := range perms {
 		ids[i] = p.ID

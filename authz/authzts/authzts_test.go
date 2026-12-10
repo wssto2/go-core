@@ -3,7 +3,6 @@ package authzts_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -27,8 +26,8 @@ func TestRenderUnionAndMetadata(t *testing.T) {
 	out := authzts.Render(small(t), authzts.Options{Hierarchy: authztest.Hierarchy()})
 
 	assert.True(t, strings.HasPrefix(out, "// This file is auto-generated. Do not edit manually.\n"))
-	assert.Contains(t, out, "export type Permission =\n  | 'a.b:run'\n  | 'crm.offer:update'\n  | 'crm.offer:view'\n  | 'usedvehicle.evaluation.offer:decide';\n",
-		"a sorted, exact union")
+	assert.Contains(t, out, "export type Permission =\n  | 'crm.offer:view'\n  | 'crm.offer:update'\n  | 'usedvehicle.evaluation.offer:decide'\n  | 'a.b:run';\n",
+		"an exact union in definition order")
 	assert.Contains(t, out, "export type Qualifier =\n  | 'own'\n  | 'own_location'\n  | 'all';\n")
 	assert.Contains(t, out, "export type ScopeLevel =\n  | 'organization'\n  | 'dealer'\n  | 'location';\n")
 	assert.Contains(t, out, "export const permissions: Record<Permission, PermissionMeta> = {\n")
@@ -47,17 +46,18 @@ func TestRenderWithoutHierarchy(t *testing.T) {
 	assert.Contains(t, out, "level: string;")
 }
 
-func TestRenderIsDeterministicAndOrderIndependent(t *testing.T) {
-	a := authz.NewCatalogue()
-	b := authz.NewCatalogue()
+func TestRenderKeepsTheDefinitionOrder(t *testing.T) {
 	ids := []string{"z.z:view", "a.a:view", "m.m:view", "m.m:update"}
-	for _, id := range ids {
-		require.NoError(t, a.Define(id))
+	build := func() *authz.Catalogue {
+		c := authz.NewCatalogue()
+		for _, id := range ids {
+			require.NoError(t, c.Define(id))
+		}
+		return c
 	}
-	for _, id := range slices.Backward(ids) {
-		require.NoError(t, b.Define(id))
-	}
-	assert.Equal(t, authzts.Render(a, authzts.Options{}), authzts.Render(b, authzts.Options{}))
+	out := authzts.Render(build(), authzts.Options{})
+	assert.Contains(t, out, "export type Permission =\n  | 'z.z:view'\n  | 'a.a:view'\n  | 'm.m:view'\n  | 'm.m:update';\n")
+	assert.Equal(t, out, authzts.Render(build(), authzts.Options{}), "deterministic")
 }
 
 func TestRenderEmptyCatalogue(t *testing.T) {
