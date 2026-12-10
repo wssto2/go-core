@@ -132,3 +132,46 @@ type ScopeOptions struct {
 	// Places are the places below the root they may give roles at, parents first.
 	Places []ScopeOption
 }
+
+// RoleChange is one change of a custom role, as a reader wants it: what was added, removed or given
+// another qualifier, and who made it.
+type RoleChange struct {
+	// ID is the audit row; 0 for the derived entry that stands for a role created outside the application.
+	ID     int
+	Action string
+	// Actor is nil when no one made the change (a migration); its Name is empty when the directory no
+	// longer knows the subject.
+	Actor       *RoleActor
+	Name        *NameChange
+	Attrs       *AttrsChange
+	Added       []authz.Grant
+	Removed     []authz.Grant
+	Requalified []Requalified
+	Holders     int
+	At          time.Time
+}
+
+// RoleActor is who changed a role.
+type RoleActor struct {
+	Subject authz.Subject
+	Name    string
+}
+
+// NameChange is a rename.
+type NameChange struct{ Before, After string }
+
+// AttrsChange is a change of the attribute constraints.
+type AttrsChange struct{ Before, After map[string][]string }
+
+// Requalified is a permission that stayed granted at another qualifier.
+type Requalified struct {
+	Permission    string
+	Before, After authz.Qualifier
+}
+
+// RoleChanges is a page of a role's changes, newest first.
+type RoleChanges struct {
+	Changes       []RoleChange
+	Total         int
+	Page, PerPage int
+}

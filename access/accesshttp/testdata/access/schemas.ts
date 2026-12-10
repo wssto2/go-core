@@ -53,6 +53,14 @@ export const ReplaceRoleInputSchema = z.object({
 
 export type ReplaceRoleInput = z.infer<typeof ReplaceRoleInputSchema>;
 
+export const RoleChangesInputSchema = z.object({
+  ref: z.string().min(1).max(64),
+  page: z.number().int().optional(),
+  per_page: z.number().int().optional(),
+});
+
+export type RoleChangesInput = z.infer<typeof RoleChangesInputSchema>;
+
 export const RoleInputSchema = z.object({
   ref: z.string().min(1).max(64),
 });

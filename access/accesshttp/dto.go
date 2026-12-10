@@ -7,6 +7,7 @@ import (
 
 	"github.com/wssto2/go-core/access/admin"
 	"github.com/wssto2/go-core/authz"
+	"github.com/wssto2/go-core/datatable"
 )
 
 // Constraint limits an attribute-aware permission to some values of an
@@ -88,6 +89,47 @@ type RoleHolder struct {
 // RoleHolders is GET /iam/roles/:ref/holders.
 type RoleHolders struct {
 	Holders []RoleHolder `json:"holders"`
+}
+
+// RoleChangeActor is who changed a role. Name is empty when the directory no longer knows them.
+type RoleChangeActor struct {
+	Kind authz.Kind `json:"kind"`
+	ID   int        `json:"id"`
+	Name string     `json:"name"`
+}
+
+// NameChange is a rename.
+type NameChange struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+// AttrsChange is a change of the attribute constraints.
+type AttrsChange struct {
+	Before map[string][]string `json:"before"`
+	After  map[string][]string `json:"after"`
+}
+
+// Requalified is a permission that stayed granted at another qualifier.
+type Requalified struct {
+	Permission string `json:"permission"`
+	Before     string `json:"before"`
+	After      string `json:"after"`
+}
+
+// RoleChange is one entry of GET /iam/roles/:ref/changes. ID is 0 for the derived entry of a role created
+// outside the application; Actor is null when no one made the change; Name and Attrs are null unless they changed.
+type RoleChange struct {
+	ID          int              `json:"id"`
+	Action      string           `json:"action"`
+	Actor       *RoleChangeActor `json:"actor"`
+	Name        *NameChange      `json:"name"`
+	Attrs       *AttrsChange     `json:"attrs"`
+	Added       []Grant          `json:"added"`
+	Removed     []Grant          `json:"removed"`
+	Requalified []Requalified    `json:"requalified"`
+	Holders     int              `json:"holders"`
+	CreatedAt   time.Time        `json:"created_at"`
 }
 
 // GrantDifference is a permission both roles grant, at different qualifiers.
@@ -287,6 +329,46 @@ func holdersOf(holders []admin.Holder) RoleHolders {
 	out := RoleHolders{Holders: make([]RoleHolder, len(holders))}
 	for i, h := range holders {
 		out.Holders[i] = RoleHolder{Subject: subjectOf(h.Subject), Name: h.Name, Scope: ScopeOf(h.Place)}
+	}
+
+	return out
+}
+
+func roleChangesPage(c admin.RoleChanges) datatable.DatatableResult[RoleChange] {
+	rows := make([]RoleChange, len(c.Changes))
+
+	for i, ch := range c.Changes {
+		row := RoleChange{
+			ID: ch.ID, Action: ch.Action, Added: grantsOf(ch.Added), Removed: grantsOf(ch.Removed),
+			Requalified: make([]Requalified, len(ch.Requalified)), Holders: ch.Holders, CreatedAt: ch.At.UTC(),
+		}
+
+		if ch.Actor != nil {
+			row.Actor = &RoleChangeActor{Kind: ch.Actor.Subject.Kind, ID: ch.Actor.Subject.ID, Name: ch.Actor.Name}
+		}
+
+		if ch.Name != nil {
+			row.Name = &NameChange{Before: ch.Name.Before, After: ch.Name.After}
+		}
+
+		if ch.Attrs != nil {
+			row.Attrs = &AttrsChange{Before: ch.Attrs.Before, After: ch.Attrs.After}
+		}
+
+		for j, q := range ch.Requalified {
+			row.Requalified[j] = Requalified{Permission: q.Permission, Before: q.Before.String(), After: q.After.String()}
+		}
+
+		rows[i] = row
+	}
+
+	out := datatable.DatatableResult[RoleChange]{
+		Data: rows, Total: int64(c.Total), PerPage: c.PerPage, Page: c.Page, LastPage: max((c.Total+c.PerPage-1)/c.PerPage, 1),
+	}
+
+	if len(rows) > 0 {
+		out.From = (c.Page-1)*c.PerPage + 1
+		out.To = out.From + len(rows) - 1
 	}
 
 	return out

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -205,4 +206,89 @@ func TestStoreHoldersOnEveryDatabase(t *testing.T) {
 			return gormstore.New(db)
 		})
 	})
+}
+
+func TestRoleChangesReadTheAuditRows(t *testing.T) {
+	db := newDB(t)
+	s := gormstore.New(db, gormstore.WithAudit(audit.NewRepository(db)))
+	ctx := context.Background()
+	actor := authz.Subject{Kind: authz.KindServiceAccount, ID: 42}
+
+	role, err := s.SaveRole(ctx, actor, authz.Role{Name: "Sales", Grants: authz.Grants(authz.QualifierAll, "crm.offer:view")})
+	require.NoError(t, err)
+	_, err = s.Bind(ctx, actor, authz.Binding{Subject: authz.Subject{Kind: authz.KindUser, ID: 7}, Role: authz.RoleRef{ID: role.ID}, Scope: authz.Scope{Level: "dealer", ID: 3}})
+	require.NoError(t, err)
+	role.Name = "Sales v2"
+	role.Grants = authz.Grants(authz.QualifierOwn, "crm.lead:view")
+	role.Attrs = map[string][]string{"vehiclekind": {"used"}}
+	_, err = s.SaveRole(ctx, authz.Subject{Kind: authz.KindUser, ID: 9}, role)
+	require.NoError(t, err)
+
+	h, err := s.RoleChanges(ctx, role.ID, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, 2, h.Total)
+	assert.True(t, h.Created)
+	assert.Equal(t, 42, h.CreatedBy)
+	require.Len(t, h.Changes, 2)
+
+	update, create := h.Changes[0], h.Changes[1]
+	assert.Equal(t, "update", update.Action, "newest first")
+	assert.Equal(t, authz.Subject{Kind: authz.KindUser, ID: 9}, update.Actor)
+	assert.Equal(t, 1, update.Holders)
+	assert.Equal(t, &authz.RoleState{Name: "Sales", Grants: authz.Grants(authz.QualifierAll, "crm.offer:view")}, update.Before)
+	assert.Equal(t, "Sales v2", update.After.Name)
+	assert.Equal(t, authz.Grants(authz.QualifierOwn, "crm.lead:view"), update.After.Grants)
+	assert.Equal(t, role.Attrs, update.After.Attrs)
+
+	assert.Equal(t, "create", create.Action)
+	assert.Equal(t, authz.Subject{Kind: authz.KindServiceAccount, ID: 42}, create.Actor, "the kind is the one the row recorded")
+	assert.Nil(t, create.Before)
+	assert.Zero(t, create.Holders)
+	assert.WithinDuration(t, time.Now(), create.At, time.Minute)
+	assert.Equal(t, create.Before, h.Earliest)
+
+	t.Run("paging", func(t *testing.T) {
+		page, err := s.RoleChanges(ctx, role.ID, 1, 1)
+		require.NoError(t, err)
+		assert.Equal(t, 2, page.Total)
+		require.Len(t, page.Changes, 1)
+		assert.Equal(t, "create", page.Changes[0].Action)
+	})
+
+	t.Run("a role inserted outside the application has no create row", func(t *testing.T) {
+		require.NoError(t, db.Exec("INSERT INTO roles (name, description, created_by, created_at, updated_at) VALUES ('Migrated', '', 5, '2026-12-08 10:00:00', '2026-12-08 10:00:00')").Error)
+		var id int
+		require.NoError(t, db.Raw("SELECT id FROM roles WHERE name = 'Migrated'").Scan(&id).Error)
+
+		h, err := s.RoleChanges(ctx, id, 0, 10)
+		require.NoError(t, err)
+		assert.False(t, h.Created)
+		assert.Zero(t, h.Total)
+		assert.Empty(t, h.Changes)
+		assert.Equal(t, 5, h.CreatedBy)
+		assert.Equal(t, 2026, h.CreatedAt.Year())
+	})
+
+	t.Run("an unknown role", func(t *testing.T) {
+		_, err := s.RoleChanges(ctx, 9999, 0, 10)
+		assert.ErrorIs(t, err, authz.ErrRoleNotFound)
+	})
+
+	t.Run("a store without auditing has no history, and needs no audit table", func(t *testing.T) {
+		bare := gormstore.New(newBareDB(t))
+		saved, err := bare.SaveRole(ctx, actor, authz.Role{Name: "Bare"})
+		require.NoError(t, err)
+		h, err := bare.RoleChanges(ctx, saved.ID, 0, 10)
+		require.NoError(t, err)
+		assert.Zero(t, h.Total)
+		assert.False(t, h.Created)
+	})
+}
+
+func newBareDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, cleanup := database.MustPrepareTestDB()
+	t.Cleanup(cleanup)
+	require.NoError(t, gormstore.Migrate(db))
+	return db
 }

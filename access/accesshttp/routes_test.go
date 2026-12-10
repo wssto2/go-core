@@ -19,6 +19,7 @@ import (
 	"github.com/wssto2/go-core/authz/authztest"
 	"github.com/wssto2/go-core/authz/gormstore"
 	"github.com/wssto2/go-core/database"
+	"github.com/wssto2/go-core/datatable"
 	"github.com/wssto2/go-core/gocore"
 	"github.com/wssto2/go-core/identity/serviceaccount"
 )
@@ -417,4 +418,38 @@ func mustJSON(t *testing.T, v any) string {
 	require.NoError(t, err)
 
 	return string(b)
+}
+
+func TestRoleChangesOverHTTP(t *testing.T) {
+	s := newServer(t, "")
+	s.seed(1, "webmaster", authztest.Org())
+	s.seed(2, "seller", authztest.Dealer(10))
+
+	clerk := decode[accesshttp.Role](t, s.do(1, "POST", "/v1/iam/roles", accesshttp.CreateRoleInput{
+		Name: "Clerk", Grants: []accesshttp.GrantInput{{Permission: "crm.customer:view", Qualifier: "all"}},
+	}))
+	path := "/v1/iam/roles/" + clerk.Ref + "/changes"
+
+	assert.Equal(t, http.StatusUnauthorized, s.do(0, "GET", path, nil).Status)
+	assert.Equal(t, http.StatusForbidden, s.do(2, "GET", path, nil).Status)
+	assert.Equal(t, http.StatusNotFound, s.do(1, "GET", "/v1/iam/roles/nobody/changes", nil).Status)
+	assert.Equal(t, http.StatusNotFound, s.do(1, "GET", "/v1/iam/roles/999/changes", nil).Status)
+
+	res := s.do(1, "GET", path+"?per_page=5", nil)
+	page := decode[datatable.DatatableResult[accesshttp.RoleChange]](t, res)
+	assert.EqualValues(t, 1, page.Total, "the test store writes no audit rows: the role's origin is the only entry")
+	assert.Equal(t, 5, page.PerPage)
+	require.Len(t, page.Data, 1)
+	origin := page.Data[0]
+	assert.Zero(t, origin.ID)
+	assert.Equal(t, "create", origin.Action)
+	assert.Equal(t, &accesshttp.RoleChangeActor{Kind: authz.KindUser, ID: 1, Name: "Person 1"}, origin.Actor)
+	assert.Equal(t, []accesshttp.Grant{{Permission: "crm.customer:view", Qualifier: "all"}}, origin.Added)
+	assert.NotNil(t, origin.Removed)
+	assert.NotNil(t, origin.Requalified)
+	assert.Nil(t, origin.Name)
+
+	seller := decode[datatable.DatatableResult[accesshttp.RoleChange]](t, s.do(1, "GET", "/v1/iam/roles/seller/changes", nil))
+	assert.Empty(t, seller.Data, "a predefined role has no changes")
+	assert.NotNil(t, seller.Data)
 }
