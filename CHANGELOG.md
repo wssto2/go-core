@@ -1,14 +1,17 @@
 # Changelog
 
-## Unreleased
+## v1.28.9 (2026-12-10)
 
 ### Added
 
 - datatable: **`WithSearchCondition(func(word) (sql, args))`** adds a per-word search condition a column cannot express (a match on a related table), OR-ed with the searchable fields; an empty SQL skips the word. ARV's offer list searches by the vehicle's VIN, ID and name with it.
 - audit: **`audit.SystemJob(ctx)`** returns the job name a context was marked with by `AsSystem` / `AsSystemEvenSignedIn`, for an application that keeps its own record of who acted (ARV's vehicle history labels changes by a system job). It does not check for a signed-in person.
-- access: **a role's changes.** `GET /v1/iam/roles/:ref/changes?page=&per_page=` (`access.roles.changes`, `iam.role:view`, `Roles.Changes`) lists who changed a custom role, newest first: the grants added, removed or given another qualifier, a rename, changed attrs, how many held the role, from the `audit_logs` rows `authz/gormstore` already writes (nothing new is stored, no migration). A role inserted outside the application ends with a derived create entry. New `authz.RoleChangeStore` (`RoleChanges(ctx, id, offset, limit)`), part of `admin.Store`: a custom `admin.Store` must implement it; `gormstore.Store` and `authztest.MemoryStore` do. Generated: `RoleChange`, `RoleChangeActor`, `NameChange`, `AttrsChange`, `Requalified`, `RoleChangesInput`, `routes.rolesChanges`.
 
 ## v1.28.8 (2026-12-09)
+
+### Added
+
+- access: **a role's changes.** `GET /v1/iam/roles/:ref/changes?page=&per_page=` (`access.roles.changes`, `iam.role:view`, `Roles.Changes`) lists who changed a custom role, newest first: the grants added, removed or given another qualifier, a rename, changed attrs, how many held the role, from the `audit_logs` rows `authz/gormstore` already writes (nothing new is stored, no migration). A role inserted outside the application ends with a derived create entry. New `authz.RoleChangeStore` (`RoleChanges(ctx, id, offset, limit)`), part of `admin.Store`: a custom `admin.Store` must implement it; `gormstore.Store` and `authztest.MemoryStore` do. Generated: `RoleChange`, `RoleChangeActor`, `NameChange`, `AttrsChange`, `Requalified`, `RoleChangesInput`, `routes.rolesChanges`.
 
 ### Fixed
 
