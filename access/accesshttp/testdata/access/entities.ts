@@ -1,8 +1,3 @@
-export type AttrsChange = {
-  before: Record<string, string[]>;
-  after: Record<string, string[]>;
-};
-
 export type BindableRoles = {
   roles: Role[];
 };
@@ -46,11 +41,6 @@ export type GrantDifference = {
   other: string;
 };
 
-export type NameChange = {
-  before: string;
-  after: string;
-};
-
 export type PersonRef = {
   id: number;
   name: string;
@@ -58,12 +48,6 @@ export type PersonRef = {
 
 export type Replaced = {
   rebound: number;
-};
-
-export type Requalified = {
-  permission: string;
-  before: string;
-  after: string;
 };
 
 export type Role = {
@@ -80,15 +64,20 @@ export type Role = {
   grants: Grant[];
 };
 
+export type RoleAttrsChange = {
+  before: Record<string, string[]>;
+  after: Record<string, string[]>;
+};
+
 export type RoleChange = {
   id: number;
   action: string;
   actor: RoleChangeActor | null;
-  name: NameChange | null;
-  attrs: AttrsChange | null;
+  name: RoleNameChange | null;
+  attrs: RoleAttrsChange | null;
   added: Grant[];
   removed: Grant[];
-  requalified: Requalified[];
+  requalified: RoleRequalified[];
   holders: number;
   created_at: string;
 };
@@ -117,6 +106,17 @@ export type RoleHolders = {
 
 export type RoleList = {
   roles: RoleSummary[];
+};
+
+export type RoleNameChange = {
+  before: string;
+  after: string;
+};
+
+export type RoleRequalified = {
+  permission: string;
+  before: string;
+  after: string;
 };
 
 export type RoleSummary = {
