@@ -19,6 +19,7 @@
 
 ### Changed
 
+- Go toolchain go1.26.12 (from go1.26.10), `golang.org/x/net` v0.64.0, OpenTelemetry v1.47.0 (and the `x/crypto`, `x/sync`, `x/sys`, `x/text` versions they require): govulncheck reported 7 reachable vulnerabilities.
 - money: **behaviour change.** `Money` marshals to JSON as its `String` (`"32726.50 EUR"`) and reads it back (`null` and `{}` read as zero); it was `{}`, so every audit state that held a Money lost the amount. An API answer is unchanged where the DTO sends a number. arv-next: a contract's discount or an offer's price changed without a trace in its history.
 - identity: **behaviour change, generated change.** `ActivityRow.action` is the audit action as written (a free string; it was `created`/`changed`/`deleted`, which is now `kind`), `ActivityEntry.Action` is a `string` and `ActivityEntry.Kind` the old value, the route enum `ActivityActions` is `ActivityKinds` (TypeScript `ActivityKind`), and a page counts groups: rows of one record type and action in the same minute are one row (`count` above 1, `record_id` 0).
 
