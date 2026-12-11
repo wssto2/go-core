@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.28.10 (2026-12-11)
+
+### Changed
+
+- Go toolchain go1.26.12 (from go1.26.6), `golang.org/x/net` v0.64.0, OpenTelemetry v1.47.0 (and the `x/crypto`, `x/sync`, `x/sys`, `x/text` versions they require): clears the vulnerabilities govulncheck reported.
+
 ## v1.28.9 (2026-12-10)
 
 ### Added
